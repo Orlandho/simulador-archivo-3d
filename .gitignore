@@ -1,0 +1,12 @@
+# Dependencias y artefactos generados
+node_modules/
+dist/
+tests/screenshots/
+
+# Logs y temporales
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.env
+.env.*

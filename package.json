@@ -1,0 +1,25 @@
+{
+  "name": "simulador-archivo-3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulador 3D por turnos (A -> B -> C) para aprender el ordenamiento fisico paralelo del cuarto de archivo",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "playwright-core": "1.65.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.1"
+  }
+}
