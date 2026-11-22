@@ -1,42 +1,42 @@
-# Simulador 3D · Ordenamiento Físico Paralelo (A → B → C)
+# Simulador 3D · Ordenamiento Físico Paralelo (`A → B → C`)
 
-Juego educativo 3D de **1 jugador por turnos** diseñado para practicar en equipo el flujo de ordenamiento físico de ~100 hojas simuladas en el cuarto de archivo, rotando los roles de las 3 personas en paralelo:
+Juego educativo 3D de **1 jugador por turnos** diseñado para aprender jugando cómo ejecutar en equipo el ordenamiento físico paralelo de ~100 hojas simuladas en el cuarto de archivo, rotando entre los 3 roles:
 
-- **Rol A — Orlando Dorival** (Fase REDUCE: Mesa A · años `2020–2021`)
-- **Rol B — Felix Ugarte** (Fase REDUCE: Mesa B · años `2022–2023`)
-- **Rol C — José Sócola · Líder de Proyecto** (Fase REDUCE: Mesa C · años `2024–2026`, 2026 hasta Nov + cierre `! RARAS`)
+- **Rol A — Orlando Dorival** (Mesa A · `2020–2021`)
+- **Rol B — Felix Ugarte** (Mesa B · `2022–2023`)
+- **Rol C — José Sócola · Líder de Proyecto** (Mesa C · `2024–2026`, 2026 hasta Nov + cierre `! RARAS`)
 
-> **Privacidad:** Todas las carátulas y códigos (`FOLIO #001..#100`, `EXP-...`) son ficticios y genéricos. No contiene nombres reales de pacientes ni el formato real de historia clínica.
+> **Privacidad:** Todas las carátulas (`FOLIO #001..#100`, `EXP-...`) son ficticias y genéricas. No contiene nombres reales de pacientes ni reproduce la plantilla real de historia clínica.
 
-## Cómo jugar (2 opciones)
+## Cómo jugar
 
-### Opción 1 — Doble clic directo (sin servidor, 100 % offline)
-Abre directamente el archivo autocontenido:
-- `dist/index.html` (haz doble clic para abrirlo en Edge o Chrome).
+### Opción 1 — Doble clic (100 % offline, sin servidor)
+Tras compilar (`npm run build`), abre directamente `dist/index.html` con doble clic en Chrome o Microsoft Edge.
 
-### Opción 2 — Modo desarrollo con Vite
+### Opción 2 — Modo desarrollo
 ```powershell
 npm install
 npm run dev
 ```
 
-## Flujo que practica el simulador
-1. **Paso 0 · Semáforo de Zonas (directo, sin wincha):**
-   - `🔴 Rojo` (Sin auditar: 5 cajas abiertas del piso + 4 cubículos con hojas),
-   - `🟡 Amarillo` (En tránsito: 8 cajas centrales `2020–2026` + `! RARAS` y 3 mesas de trabajo),
-   - `🟢 Verde` (Auditado y sellado: cubículos vacíos iniciales + regla estricta **prohibido meter papel Rojo directo a cubículo Verde**).
-2. **Paso 1A · Fase MAP (Clasificación gruesa por Año):**
-   - Los 3 integrantes vacían fuentes Rojas distintas rotando `A → B → C`, leyendo **solo el Año** y depositando en las 8 cajas Amarillas (`2020..2026` + `! RARAS` para sin fecha / ilegible / `<2020`).
-   - Incluye **Atajo Timsort** en 3 cubículos semi-ordenados (`E1-F2`, `E2-F3`, `E4-F2`): sacar los 1–2 colados y mover el bloque entero sin barajar.
-3. **Paso 1B · Fase REDUCE (Orden fino en 3 mesas independientes · 3 micro-pasadas):**
-   - **Micro-pasada 1/3:** Separar **solo por Turno** (4 pilas de colores: `T1 Amarilla`, `T2 Azul`, `T3 Verde`, `T4 Rosada`).
-   - **Micro-pasada 2/3:** Separar **solo por Mes** (`Ene–Dic`, `2026` hasta `Nov`).
-   - **Micro-pasada 3/3:** Ordenar el mes, pegar **Post-it Rojo `"POSIBLE DUP."`** ante sospecha de duplicado (nunca destruir ni fusionar folios), añadir **cartulina del color del Turno** y sellar en cubículo Verde (`E#-F#`).
-   - Incluye **Modo Paso Rápido** (`⚡ +1 Ronda A→B→C` y `⏩ Completar fase`) para acelerar las últimas hojas cuando ya dominaste la mecánica.
+## Experiencia paso a paso (v2 · Descubrimiento guiado)
+- **3 modos de cámara POV** (cambiables en cualquier momento con los botones inferiores o teclas `3`, `1`, `4`):
+  - **3ª POV (predeterminada):** vista cómoda sobre el hombro del personaje activo mirando a su objetivo.
+  - **1ª POV:** vista desde los ojos de Orlando, Felix o José en su turno.
+  - **4ª Sala:** vista general panorámica de todo el cuarto para ver el trabajo en paralelo.
+- **Marcador 3D permanente:** una baliza brillante animada señala en todo momento el lugar exacto donde interactuar (caja, estante, tapete de mesa o cubículo Verde), con flecha de borde si giras la cámara hacia otro lado.
+- **Ayuda inteligente a los 3 segundos:** si pasas 3 segundos sin completar la acción del turno, el botón correspondiente abajo se ilumina automáticamente (`👆 Aquí`) para que nunca te quedes atascado.
+- **Panel compacto superior derecho (`Antes / Ahora / Después`):** muestra sin saturación de texto qué acabas de hacer (oculto al empezar), tu tarea concreta actual y qué sigue después; el botón **📖 Guía** abre la vista general completa cuando la necesites.
+
+## Flujo físico que practicas
+1. **Paso 0 · Semáforo de Zonas:** Rojo (sin auditar) → Amarillo (8 cajas centrales + 3 mesas) → Verde (cubículos vacíos; prohibido meter Rojo directo a Verde).
+2. **Paso 1A · Fase MAP (Solo Año + Atajo Timsort):** vaciar fuentes Rojas distintas en paralelo (`A → B → C`), leyendo solo el Año (`2020–2026` + `! RARAS`) y aprovechando bloques semi-ordenados sin barajarlos.
+3. **Paso 1B · Fase REDUCE (3 Mesas · 3 Micro-pasadas):** separar por Turno (4 colores) → separar por Mes → pegar Post-it Rojo `"POSIBLE DUP."` (nunca destruir ni fusionar) + cartulina del color del Turno + sellar en cubículo Verde (`E#-F#`).
+4. **Cierre `! RARAS`:** resguardar las 5 excepciones aparte en `E8-F1`.
 
 ## Pruebas automatizadas
 ```powershell
-npm test                   # Pruebas unitarias Vitest del motor y reglas (100 hojas)
-npm run build              # Compila TypeScript y genera dist/index.html autocontenido
-node tests/e2e-headless.mjs # Verificación E2E headless en Chrome/Edge (sin ventanas visibles)
+npm test                    # Pruebas unitarias Vitest (motor + ruteo de pasillos)
+npm run build               # Compila TypeScript y genera dist/index.html autocontenido
+node tests/e2e-headless.mjs # Verificación E2E headless (3 POVs, baliza 3D, ayuda 3 s y viewports)
 ```

@@ -10,7 +10,7 @@ import {
 } from '../game/constants';
 import type { ArchiveGameEngine } from '../game/engine';
 import type { ActionResult, PhaseId, SemaforoTarget, TurnoId, YellowBoxKey } from '../game/types';
-import type { CameraPreset } from '../scene/SceneManager';
+import type { BeaconScreenInfo, CameraPovMode, CameraPreset } from '../scene/SceneManager';
 
 export interface HudCallbacks {
   onTagSemaforo: (target: SemaforoTarget) => void;
@@ -27,53 +27,62 @@ export interface HudCallbacks {
   onFastRound: () => void;
   onFastPhase: () => void;
   onReset: (newRandomSeed: boolean) => void;
+  onSetPovMode: (mode: CameraPovMode) => void;
   onCameraPreset: (preset: CameraPreset) => void;
-  onToggleAutoFocus: () => boolean;
+  onRecenterBeacon: () => void;
+  onIdleHintTriggered: () => void;
   onToggleMute: () => boolean;
 }
 
-const PHASE_ORDER: PhaseId[] = [
-  'PASO_0_SEMAFORO',
-  'PASO_1A_MAP',
-  'PASO_1B_REDUCE',
-  'PASO_FINAL_RARAS',
-  'COMPLETADO'
-];
+const IDLE_HINT_MS = 3000;
+
+const PHASE_LABELS: Record<PhaseId, string> = {
+  PASO_0_SEMAFORO: 'Paso 0 · Semáforo',
+  PASO_1A_MAP: 'Paso 1A · MAP',
+  PASO_1B_REDUCE: 'Paso 1B · REDUCE',
+  PASO_FINAL_RARAS: 'Cierre · ! RARAS',
+  COMPLETADO: 'Completado'
+};
 
 export class HudController {
   private callbacks: HudCallbacks;
   private toastTimer: number | null = null;
-  private logCollapsed = false;
+  private idleTimer: number | null = null;
+  private currentStepKey: string | null = null;
+  private currentHintButtonKey: string | null = null;
+  private idleHintActive = false;
   private victoryModalShown = false;
-  private syncLayoutFn: (() => void) | null = null;
 
   // Referencias DOM
-  private elCycleBadge = document.getElementById('cycle-badge')!;
-  private elCurrentStep = document.getElementById('sb-current-step')!;
-  private elMicroPills = document.getElementById('sb-micro-pills')!;
-  private elWhatNow = document.getElementById('sb-what-now')!;
-  private elNextStep = document.getElementById('sb-next-step')!;
-  private elCycleDetail = document.getElementById('sb-cycle-detail')!;
-  private elTurnStrip = document.getElementById('turn-strip')!;
-  private elProgressChips = document.getElementById('progress-chips')!;
-  private elProgressTrack = document.querySelector<HTMLElement>('.progress-bar-track')!;
+  private elRoleDot = document.getElementById('tl-role-dot')!;
+  private elRoleName = document.getElementById('tl-role-name')!;
+  private elTurnDots = document.getElementById('tl-turn-dots')!;
+  private elPhaseTag = document.getElementById('tl-phase-tag')!;
+  private elCountText = document.getElementById('tl-count-text')!;
+  private elBarTrack = document.getElementById('tl-bar-track')!;
   private elProgGreen = document.getElementById('prog-green')!;
   private elProgRaras = document.getElementById('prog-raras')!;
   private elProgYellow = document.getElementById('prog-yellow')!;
   private elProgRed = document.getElementById('prog-red')!;
-  private elInspector = document.getElementById('inspector-card')!;
-  private elLogList = document.getElementById('activity-log')!;
+
+  private elDoneRow = document.getElementById('mission-done-row')!;
+  private elDoneText = document.getElementById('mission-done-text')!;
+  private elNowText = document.getElementById('mission-now-text')!;
+  private elNextText = document.getElementById('mission-next-text')!;
+  private elCyclePill = document.getElementById('mission-cycle-pill')!;
+  private elMicroTag = document.getElementById('mission-micro-tag')!;
+  private elContextSlip = document.getElementById('context-slip')!;
+
+  private elOffscreenBeacon = document.getElementById('offscreen-beacon') as HTMLButtonElement;
+  private elOffscreenArrow = this.elOffscreenBeacon.querySelector('.offscreen-arrow') as HTMLElement;
   private elToast = document.getElementById('toast-banner')!;
+  private elHoverChip = document.getElementById('hover-chip')!;
   private elActionDock = document.getElementById('action-dock')!;
-  private elHoverHint = document.getElementById('hover-hint')!;
+  private elBottomDock = document.getElementById('bottom-dock')!;
   private elGuideModal = document.getElementById('guide-modal')!;
   private elVictoryModal = document.getElementById('victory-modal')!;
   private elVictoryBody = document.getElementById('victory-body')!;
-  private elSignboardPanel = document.getElementById('signboard-panel')!;
-  private elRightRail = document.getElementById('right-rail')!;
-  private elBottomDock = document.getElementById('bottom-dock')!;
   private elBtnMute = document.getElementById('btn-mute')!;
-  private elBtnAutoFocus = document.getElementById('btn-autofocus')!;
   private elBtnFastRound = document.getElementById('btn-fast-round') as HTMLButtonElement;
   private elBtnFastPhase = document.getElementById('btn-fast-phase') as HTMLButtonElement;
 
@@ -84,50 +93,25 @@ export class HudController {
   }
 
   private bindDynamicLayout(): void {
-    const syncLayout = () => {
-      const topBottom = Math.ceil(this.elSignboardPanel.getBoundingClientRect().bottom);
+    const syncToastOffset = () => {
       const dockRect = this.elBottomDock.getBoundingClientRect();
-      const bottomHeight = Math.ceil(window.innerHeight - dockRect.top);
-      const topPx = topBottom + 6;
-      const availableH = Math.max(96, window.innerHeight - topPx - bottomHeight - 8);
-      this.elRightRail.style.top = `${topPx}px`;
-      this.elRightRail.style.bottom = 'auto';
-      this.elRightRail.style.maxHeight = `${availableH}px`;
-      this.elToast.style.bottom = `${bottomHeight + 10}px`;
-
-      // En pantallas compactas, si la carátula + bitácora no caben juntas, colapsar visualmente la lista de bitácora
-      const inspectorVisible = !this.elInspector.classList.contains('hidden');
-      const inspectorH = inspectorVisible ? this.elInspector.getBoundingClientRect().height : 0;
-      const spaceForLog = availableH - inspectorH - 44;
-      const toggleLogBtn = document.getElementById('btn-toggle-log') as HTMLButtonElement | null;
-      if (this.logCollapsed || spaceForLog < 48) {
-        this.elLogList.classList.add('hidden');
-        if (toggleLogBtn) {
-          const autoCompact = !this.logCollapsed && spaceForLog < 48;
-          toggleLogBtn.textContent = autoCompact ? 'Compacto' : 'Mostrar';
-          toggleLogBtn.disabled = autoCompact;
-          toggleLogBtn.style.opacity = autoCompact ? '0.6' : '1';
-        }
-      } else {
-        this.elLogList.classList.remove('hidden');
-        this.elLogList.style.maxHeight = `${Math.min(150, Math.max(52, Math.floor(spaceForLog)))}px`;
-        if (toggleLogBtn) {
-          toggleLogBtn.textContent = 'Ocultar';
-          toggleLogBtn.disabled = false;
-          toggleLogBtn.style.opacity = '1';
-        }
-      }
+      const bottomH = Math.ceil(window.innerHeight - dockRect.top);
+      this.elToast.style.bottom = `${bottomH + 12}px`;
+      this.elHoverChip.style.bottom = `${bottomH + 10}px`;
     };
-
-    this.syncLayoutFn = syncLayout;
     if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(() => syncLayout());
-      ro.observe(this.elSignboardPanel);
+      const ro = new ResizeObserver(syncToastOffset);
       ro.observe(this.elBottomDock);
-      ro.observe(this.elInspector);
     }
-    window.addEventListener('resize', syncLayout);
-    requestAnimationFrame(syncLayout);
+    window.addEventListener('resize', syncToastOffset);
+    requestAnimationFrame(syncToastOffset);
+  }
+
+  private isAnyModalOpen(): boolean {
+    return (
+      !this.elGuideModal.classList.contains('hidden') ||
+      !this.elVictoryModal.classList.contains('hidden')
+    );
   }
 
   private bindStaticControls(): void {
@@ -149,22 +133,13 @@ export class HudController {
     });
     document.getElementById('btn-victory-explore')!.addEventListener('click', () => {
       this.elVictoryModal.classList.add('hidden');
+      this.callbacks.onSetPovMode('4th');
       this.callbacks.onCameraPreset('shelves');
     });
     document.getElementById('btn-victory-restart')!.addEventListener('click', () => {
       this.elVictoryModal.classList.add('hidden');
       this.victoryModalShown = false;
       this.callbacks.onReset(true);
-    });
-
-    window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      if (!this.elGuideModal.classList.contains('hidden')) {
-        this.elGuideModal.classList.add('hidden');
-      }
-      if (!this.elVictoryModal.classList.contains('hidden')) {
-        this.elVictoryModal.classList.add('hidden');
-      }
     });
 
     document.getElementById('btn-reset')!.addEventListener('click', () => {
@@ -179,325 +154,308 @@ export class HudController {
       this.elBtnMute.textContent = muted ? '🔇' : '🔊';
     });
 
-    this.elBtnAutoFocus.addEventListener('click', () => {
-      const enabled = this.callbacks.onToggleAutoFocus();
-      this.elBtnAutoFocus.classList.toggle('active', enabled);
-      this.elBtnAutoFocus.textContent = enabled ? '🎯 Auto' : '🎯 Manual';
-    });
-
-    document.querySelectorAll<HTMLButtonElement>('.cam-btn[data-preset]').forEach((btn) => {
+    document.querySelectorAll<HTMLButtonElement>('.pov-btn[data-pov]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const preset = btn.dataset.preset as CameraPreset;
-        this.callbacks.onCameraPreset(preset);
+        const mode = btn.dataset.pov as CameraPovMode;
+        this.callbacks.onSetPovMode(mode);
       });
     });
 
-    const toggleLogBtn = document.getElementById('btn-toggle-log')!;
-    toggleLogBtn.addEventListener('click', () => {
-      this.logCollapsed = !this.logCollapsed;
-      this.elLogList.classList.toggle('hidden', this.logCollapsed);
-      toggleLogBtn.textContent = this.logCollapsed ? 'Mostrar' : 'Ocultar';
-      if (this.syncLayoutFn) this.syncLayoutFn();
+    this.elOffscreenBeacon.addEventListener('click', () => {
+      this.callbacks.onRecenterBeacon();
     });
 
     this.elBtnFastRound.addEventListener('click', () => this.callbacks.onFastRound());
     this.elBtnFastPhase.addEventListener('click', () => this.callbacks.onFastPhase());
+
+    // Atajos de teclado: Escape (cerrar modales), 1 / 3 / 4 (cambiar POV)
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!this.elGuideModal.classList.contains('hidden')) {
+          this.elGuideModal.classList.add('hidden');
+        }
+        if (!this.elVictoryModal.classList.contains('hidden')) {
+          this.elVictoryModal.classList.add('hidden');
+        }
+        return;
+      }
+      if (this.isAnyModalOpen()) return;
+      if (e.key === '1') this.callbacks.onSetPovMode('1st');
+      else if (e.key === '3') this.callbacks.onSetPovMode('3rd');
+      else if (e.key === '4') this.callbacks.onSetPovMode('4th');
+    });
+  }
+
+  public setActivePovButton(mode: CameraPovMode): void {
+    document.querySelectorAll<HTMLButtonElement>('.pov-btn[data-pov]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pov === mode);
+    });
   }
 
   public setHoverHint(text: string | null): void {
-    this.elHoverHint.textContent =
-      text ?? 'Arrastra para rotar 3D · Rueda para zoom · Haz clic en cajas, mesas o cubículos';
+    if (!text) {
+      this.elHoverChip.classList.add('hidden');
+      return;
+    }
+    this.elHoverChip.textContent = text;
+    this.elHoverChip.classList.remove('hidden');
   }
 
-  public showToast(result: ActionResult): void {
+  public updateOffscreenBeacon(info: BeaconScreenInfo): void {
+    if (!info.visible || info.inView || this.isAnyModalOpen()) {
+      this.elOffscreenBeacon.classList.add('hidden');
+      return;
+    }
+    this.elOffscreenBeacon.classList.remove('hidden');
+    this.elOffscreenBeacon.style.left = `${Math.round(info.x)}px`;
+    this.elOffscreenBeacon.style.top = `${Math.round(info.y)}px`;
+    this.elOffscreenBeacon.style.borderColor = info.colorHex;
+    this.elOffscreenArrow.style.transform = `rotate(${info.angleRad}rad)`;
+  }
+
+  public showToast(result: ActionResult, forceShow = false): void {
+    // Evitar saturar la pantalla con popups repetitivos en clics rutinarios (ya se confirma en "✓ Antes")
+    const shouldShow =
+      forceShow ||
+      !result.ok ||
+      result.tone === 'error' ||
+      result.tone === 'warning' ||
+      result.tone === 'timsort' ||
+      result.tone === 'duplicate';
+
+    if (!shouldShow) return;
+
     this.elToast.textContent = result.feedback;
     this.elToast.className = `toast-banner tone-${result.tone}`;
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
     }
-    this.toastTimer = window.setTimeout(() => {
-      this.elToast.classList.add('hidden');
-    }, result.tone === 'error' ? 5200 : 3800);
+    this.toastTimer = window.setTimeout(
+      () => {
+        this.elToast.classList.add('hidden');
+      },
+      result.tone === 'error' ? 4600 : 3200
+    );
+  }
+
+  public isIdleHintActive(): boolean {
+    return this.idleHintActive;
+  }
+
+  public getActiveHintButtonKey(): string | null {
+    return this.idleHintActive ? this.currentHintButtonKey : null;
+  }
+
+  private clearIdleTimer(): void {
+    if (this.idleTimer !== null) {
+      window.clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+  }
+
+  private scheduleIdleHint(delayMs = IDLE_HINT_MS): void {
+    this.clearIdleTimer();
+    if (!this.currentHintButtonKey) return;
+    this.idleTimer = window.setTimeout(() => {
+      if (this.isAnyModalOpen()) {
+        this.scheduleIdleHint(600);
+        return;
+      }
+      this.idleHintActive = true;
+      this.applyIdleHintClass();
+      this.callbacks.onIdleHintTriggered();
+    }, delayMs);
+  }
+
+  private applyIdleHintClass(): void {
+    this.elActionDock.querySelectorAll('.idle-hint-active').forEach((el) => {
+      el.classList.remove('idle-hint-active');
+    });
+    if (!this.idleHintActive || !this.currentHintButtonKey) return;
+    const btn = this.elActionDock.querySelector<HTMLElement>(
+      `[data-hint-key="${this.currentHintButtonKey}"]`
+    );
+    if (btn) {
+      btn.classList.add('idle-hint-active');
+    }
   }
 
   public render(engine: ArchiveGameEngine): void {
     const state = engine.getState();
-    const sign = engine.getSignboard();
     const prog = engine.getProgress();
+    const obj = engine.getCurrentObjective();
+    const sign = engine.getSignboard();
+    const roleInfo = ROLES[state.activeRole];
 
-    // 1. Píldoras de fase del flujo
-    const curPhaseIdx = PHASE_ORDER.indexOf(state.phase);
-    document.querySelectorAll<HTMLElement>('.pipe-pill').forEach((el) => {
-      const phase = el.dataset.phase as PhaseId;
-      const idx = PHASE_ORDER.indexOf(phase);
-      el.classList.remove('active', 'done');
-      if (state.phase === 'COMPLETADO' || idx < curPhaseIdx) {
-        el.classList.add('done');
-      } else if (idx === curPhaseIdx) {
-        el.classList.add('active');
-      }
-    });
+    // 1. Esquina superior izquierda: Rol activo + progreso minimalista
+    this.elRoleDot.style.background = roleInfo.colorHex;
+    this.elRoleDot.style.color = roleInfo.colorHex;
+    this.elRoleName.textContent = roleInfo.name;
 
-    // 2. Cartel de ciclo (¿Se repite o avanza?)
-    this.elCycleBadge.textContent = sign.cycleBadgeText;
-    this.elCycleBadge.className = `cycle-badge ${sign.cycleRepeats ? 'repeats' : 'advances'}`;
-
-    // 3. Carteles: Paso Actual, Qué hacer ahora, Paso Siguiente
-    this.elCurrentStep.textContent = sign.currentStepLabel;
-    this.elWhatNow.textContent = sign.whatToDoNow;
-    this.elNextStep.textContent = sign.nextStepLabel;
-    this.elCycleDetail.textContent = sign.cycleDetail;
-
-    if (sign.microStepIndex !== null) {
-      this.elMicroPills.classList.remove('hidden');
-      const labels = ['1/3 Turno', '2/3 Mes', '3/3 Cartulina + Verde'];
-      this.elMicroPills.innerHTML = labels
-        .map((lbl, idx) => {
-          const stepNum = idx + 1;
-          const cls =
-            stepNum < sign.microStepIndex!
-              ? 'done'
-              : stepNum === sign.microStepIndex!
-                ? 'active'
-                : '';
-          return `<span class="micro-pill ${cls}">${lbl}</span>`;
-        })
-        .join('');
-    } else {
-      this.elMicroPills.classList.add('hidden');
-    }
-
-    // 4. Barra de rotación de turnos A → B → C
-    this.elTurnStrip.innerHTML = ROLE_ORDER.map((r, i) => {
+    this.elTurnDots.innerHTML = ROLE_ORDER.map((r) => {
       const info = ROLES[r];
       const isAct = state.phase !== 'COMPLETADO' && state.activeRole === r;
-      const isNext = sign.nextRole === r && !isAct;
-      const isDoneDesk =
-        state.phase === 'PASO_1B_REDUCE' && state.desks[DESK_BY_ROLE[r]].microStep === 'DONE';
-      const arrow = i < 2 ? '<span class="pipe-arrow">→</span>' : '';
-      const borderStyle = isAct ? `border-color: ${info.colorHex}; background: ${info.softBgHex};` : '';
-      const tag = isAct
-        ? '<span class="role-tag">TURNO ACTUAL</span>'
-        : isDoneDesk
-          ? '<span class="role-tag">✓ LISTO</span>'
-          : isNext
-            ? '<span class="role-tag">SIGUIENTE</span>'
-            : '';
-
-      return `<div class="role-pill ${isAct ? 'active' : ''} ${isNext ? 'next' : ''} ${isDoneDesk ? 'finished' : ''}" style="${borderStyle}">
-        <span class="role-dot" style="background:${info.colorHex}"></span>
-        <span>${r} · ${info.name}</span>
-        ${tag}
-      </div>${arrow}`;
+      const isDone =
+        state.phase === 'COMPLETADO' ||
+        (state.phase === 'PASO_1B_REDUCE' && state.desks[DESK_BY_ROLE[r]].microStep === 'DONE');
+      const style = isAct ? `background:${info.colorHex}; border-color:#ffffff;` : '';
+      return `<span class="turn-dot ${isAct ? 'active' : ''} ${isDone ? 'done' : ''}" style="${style}" title="${info.name}">${r}</span>`;
     }).join('');
 
-    // 5. Progreso de las 100 hojas (conservación visible)
-    const yellowTotal = prog.yellowCentral + prog.yellowDesks;
-    const totalDiv = Math.max(1, prog.total);
-    const rarasLabel =
-      state.phase === 'PASO_1A_MAP' && prog.rarasPending > 0
-        ? `${prog.rarasPending}/${prog.rarasTotal} caja`
-        : `${prog.rarasSealed}/${prog.rarasTotal}`;
-    this.elProgressChips.innerHTML = `
-      <span class="p-chip red">🔴 Rojo: ${prog.red}</span>
-      <span class="p-chip yellow">🟡 Amarillo: ${yellowTotal}</span>
-      <span class="p-chip green">🟢 Verde: ${prog.greenSealed}/${prog.validTotal}</span>
-      <span class="p-chip raras">⚠️ !RARAS: ${rarasLabel}</span>
-      <span class="p-chip dup">📌 DUP: ${prog.duplicatesFlagged}/${prog.duplicatesTotal}</span>
-      <span class="p-chip">⚡ Timsort: ${prog.timsortBlocksUsed}/${prog.timsortBlocksTotal}</span>
-    `;
+    this.elPhaseTag.textContent = PHASE_LABELS[state.phase];
+    const doneSheets = prog.greenSealed + prog.rarasSealed;
+    this.elCountText.textContent = `${doneSheets}/${prog.total}`;
+    this.elBarTrack.setAttribute('aria-label', `Progreso: ${doneSheets} de ${prog.total} hojas`);
 
-    this.elProgressTrack.setAttribute('aria-label', `Progreso de ${prog.total} hojas`);
+    const totalDiv = Math.max(1, prog.total);
+    const yellowTotal = prog.yellowCentral + prog.yellowDesks;
     this.elProgGreen.style.width = `${(prog.greenSealed / totalDiv) * 100}%`;
     this.elProgRaras.style.width = `${(prog.rarasSealed / totalDiv) * 100}%`;
     this.elProgYellow.style.width = `${((yellowTotal + prog.rarasPending) / totalDiv) * 100}%`;
     this.elProgRed.style.width = `${(prog.red / totalDiv) * 100}%`;
 
-    // 6. Botones de Paso Rápido (desactivar si ya completó)
+    // 2. Esquina superior derecha: Antes / Ahora / Después
+    if (obj.doneShort) {
+      this.elDoneRow.classList.remove('hidden');
+      this.elDoneText.textContent = obj.doneShort;
+    } else {
+      this.elDoneRow.classList.add('hidden');
+    }
+    this.elNowText.textContent = obj.nowShort;
+    this.elNextText.textContent = obj.nextShort;
+    this.elCyclePill.textContent = obj.cycleShort;
+    this.elCyclePill.className = `cycle-pill ${obj.cycleRepeats ? 'repeats' : 'advances'}`;
+
+    if (sign.microStepIndex !== null) {
+      this.elMicroTag.classList.remove('hidden');
+      this.elMicroTag.textContent = `Paso ${sign.microStepIndex}/3`;
+    } else {
+      this.elMicroTag.classList.add('hidden');
+    }
+
+    // 3. Ficha contextual mínima (solo cuando hay hoja en mano, Timsort o Duplicado)
+    this.renderContextSlip(engine);
+
+    // 4. Botones de paso rápido
     const isDone = state.phase === 'COMPLETADO';
     this.elBtnFastRound.disabled = isDone;
     this.elBtnFastPhase.disabled = isDone;
-    this.elBtnFastRound.style.opacity = isDone ? '0.45' : '1';
-    this.elBtnFastPhase.style.opacity = isDone ? '0.45' : '1';
+    this.elBtnFastRound.style.opacity = isDone ? '0.42' : '1';
+    this.elBtnFastPhase.style.opacity = isDone ? '0.42' : '1';
 
-    // 7. Panel lateral derecho: Carátula simulada + Bitácora
-    this.renderInspector(engine);
-    this.renderLog(engine);
-
-    // 8. Barra inferior contextual de acciones
+    // 5. Barra inferior contextual
     this.renderActionDock(engine);
 
-    // 9. Modal de victoria al llegar a 100/100
+    // 6. Temporizador de 3 segundos para iluminar el botón del turno actual
+    if (obj.stepKey !== this.currentStepKey) {
+      this.currentStepKey = obj.stepKey;
+      this.currentHintButtonKey = obj.hintButtonKey;
+      this.idleHintActive = false;
+      this.scheduleIdleHint(IDLE_HINT_MS);
+    } else {
+      this.currentHintButtonKey = obj.hintButtonKey;
+    }
+    this.applyIdleHintClass();
+
+    // 7. Modal de victoria al llegar a 100/100
     if (state.phase === 'COMPLETADO' && !this.victoryModalShown) {
       this.victoryModalShown = true;
+      this.clearIdleTimer();
       this.showVictoryModal(engine);
-    }
-
-    if (this.syncLayoutFn) {
-      requestAnimationFrame(this.syncLayoutFn);
     }
   }
 
-  private renderInspector(engine: ArchiveGameEngine): void {
+  private renderContextSlip(engine: ArchiveGameEngine): void {
     const state = engine.getState();
 
-    // En MAP con hoja en mano
+    // Hoja en mano durante Fase MAP
     if (state.phase === 'PASO_1A_MAP' && state.mapHand.kind === 'SINGLE_SHEET') {
       const s = state.sheets[state.mapHand.sheetId];
-      const tText = s.turno ? TURNOS[s.turno].shortLabel : 'Sin turno';
-      this.elInspector.classList.remove('hidden');
-      this.elInspector.innerHTML = `
-        <div class="sheet-cover">
-          <div class="cover-header">
-            <span>CARÁTULA SIMULADA · FASE MAP</span>
-            <span>FOLIO #${String(s.folioNumber).padStart(3, '0')}</span>
+      this.elContextSlip.classList.remove('hidden');
+      this.elContextSlip.innerHTML = `
+        <div class="slip-paper ${s.isRare ? 'rare' : ''}">
+          <div class="slip-meta">
+            <span class="slip-kicker">${s.isRare ? '⚠️ Excepción' : 'Hoja en mano · Solo Año'}</span>
+            <span class="slip-sub">Folio #${String(s.folioNumber).padStart(3, '0')}</span>
           </div>
-          <div class="cover-focus-box ${s.isRare ? 'rare' : ''}">
-            <div class="cover-focus-label">${s.isRare ? '⚠️ EXCEPCIÓN (! RARAS)' : 'LEE SOLO EL AÑO'}</div>
-            <div class="cover-focus-val">${s.yearDisplay}</div>
-          </div>
-          <div class="cover-meta-row">
-            <div class="cover-meta-item dim">Mes (ignorar en MAP)<strong>${s.monthDisplay}</strong></div>
-            <div class="cover-meta-item dim">Turno (ignorar en MAP)<strong>${tText}</strong></div>
-          </div>
-          <div class="cover-meta-item dim">Expediente ficticio: <strong>${s.expCode}</strong></div>
+          <div class="slip-big">${s.yearDisplay}</div>
         </div>
-        <div class="cover-note">Deposita en la <strong>Caja Amarilla</strong> de ese año (clic en 3D o abajo). Nunca directo a Verde.</div>
       `;
       return;
     }
 
-    // En MAP con bloque Timsort
+    // Bloque Timsort
     if (state.phase === 'PASO_1A_MAP' && state.mapHand.kind === 'TIMSORT_BLOCK') {
       const h = state.mapHand;
-      const nextIdx = h.extractedIntruderIds.length;
-      const hasColado = nextIdx < h.intruderIds.length;
+      const idx = h.extractedIntruderIds.length;
+      const hasColado = idx < h.intruderIds.length;
+      this.elContextSlip.classList.remove('hidden');
       if (hasColado) {
-        const intr = state.sheets[h.intruderIds[nextIdx]];
-        this.elInspector.classList.remove('hidden');
-        this.elInspector.innerHTML = `
-          <div class="timsort-banner">
-            <strong>⚡ ATAJO TIMSORT · PASO 1 DE 2</strong><br/>
-            Bloque mayoritario: <strong>${h.bulkSheetIds.length} hojas de ${h.majorityYear}</strong>.<br/>
-            Colado ${nextIdx + 1} de ${h.intruderIds.length} por sacar:
-          </div>
-          <div class="sheet-cover" style="margin-top:8px;">
-            <div class="cover-header">
-              <span>COLADO DETECTADO</span>
-              <span>FOLIO #${String(intr.folioNumber).padStart(3, '0')}</span>
+        const intr = state.sheets[h.intruderIds[idx]];
+        this.elContextSlip.innerHTML = `
+          <div class="slip-paper timsort">
+            <div class="slip-meta">
+              <span class="slip-kicker">⚡ Timsort · Colado ${idx + 1}/${h.intruderIds.length}</span>
+              <span class="slip-sub">Bloque mayoritario: ${h.bulkSheetIds.length}h de ${h.majorityYear}</span>
             </div>
-            <div class="cover-focus-box rare">
-              <div class="cover-focus-label">SACAR A SU CAJA AMARILLA</div>
-              <div class="cover-focus-val">${intr.yearDisplay}</div>
-            </div>
+            <div class="slip-big">${intr.yearDisplay}</div>
           </div>
         `;
       } else {
-        this.elInspector.classList.remove('hidden');
-        this.elInspector.innerHTML = `
-          <div class="timsort-banner">
-            <strong>⚡ ATAJO TIMSORT · PASO 2 DE 2</strong><br/>
-            ¡Todos los colados salieron! Ahora mueve el <strong>bloque entero de ${h.bulkSheetIds.length} hojas (${h.majorityYear})</strong> de una sola vez a la Caja Amarilla <strong>${h.majorityYear}</strong> sin desarmarlo.
+        this.elContextSlip.innerHTML = `
+          <div class="slip-paper timsort">
+            <div class="slip-meta">
+              <span class="slip-kicker">⚡ Timsort · Bloque listo</span>
+              <span class="slip-sub">Mover sin barajar (${h.bulkSheetIds.length} hojas)</span>
+            </div>
+            <div class="slip-big">${h.majorityYear}</div>
           </div>
         `;
       }
       return;
     }
 
-    // En REDUCE
+    // Alerta de duplicado en REDUCE
     if (state.phase === 'PASO_1B_REDUCE') {
       const prompt = engine.getCurrentReducePrompt();
-      if (prompt) {
-        this.elInspector.classList.remove('hidden');
-
-        if (prompt.microStep === 'MICRO_1_TURNO') {
-          const tInfo = TURNOS[prompt.turnoInHand!];
-          const folios = prompt.sheets.map((s) => `#${String(s.folioNumber).padStart(3, '0')}`).join(', ');
-          this.elInspector.innerHTML = `
-            <div class="sheet-cover">
-              <div class="cover-header">
-                <span>MICRO 1/3 · SOLO TURNO</span>
-                <span>AÑO ${prompt.year}</span>
-              </div>
-              <div class="cover-focus-box" style="background:${tInfo.colorHex}26; border-color:${tInfo.colorHex};">
-                <div class="cover-focus-label" style="color:#0f172a;">LOTE EN MANO (${prompt.sheets.length} HOJAS)</div>
-                <div class="cover-focus-val" style="font-size:20px;">${tInfo.shortLabel}</div>
-              </div>
-              <div class="cover-meta-item">Folios ficticios: <strong>${folios}</strong></div>
+      if (prompt?.microStep === 'MICRO_3_SELLAR' && prompt.duplicatePair.length > 0) {
+        const pair = prompt.duplicatePair;
+        this.elContextSlip.classList.remove('hidden');
+        this.elContextSlip.innerHTML = `
+          <div class="slip-paper dup">
+            <div class="slip-meta">
+              <span class="slip-kicker">⚠️ Posible duplicado</span>
+              <span class="slip-sub">Folios #${pair[0].folioNumber} y #${pair[1].folioNumber} · ${pair[0].monthDisplay} ${prompt.year}</span>
             </div>
-          `;
-          return;
-        }
-
-        if (prompt.microStep === 'MICRO_2_MES') {
-          const tInfo = TURNOS[prompt.activeTurno!];
-          const monthsList = prompt.sheets.map((s) => `${s.monthDisplay} (#${s.folioNumber})`).join(' · ');
-          this.elInspector.innerHTML = `
-            <div class="sheet-cover">
-              <div class="cover-header">
-                <span>MICRO 2/3 · SOLO MES</span>
-                <span>${prompt.year} · ${tInfo.shortLabel}</span>
-              </div>
-              <div class="cover-focus-box">
-                <div class="cover-focus-label">SEPARAR EN MESES (${prompt.year === 2026 ? 'Ene–Nov' : 'Ene–Dic'})</div>
-                <div class="cover-focus-val" style="font-size:18px;">${prompt.sheets.length} hojas listas</div>
-              </div>
-              <div class="cover-meta-item">Meses del montón: <strong>${monthsList}</strong></div>
-            </div>
-          `;
-          return;
-        }
-
-        if (prompt.microStep === 'MICRO_3_SELLAR') {
-          const tInfo = TURNOS[prompt.activeTurno!];
-          const orderedList = prompt.sheets
-            .map((s) => `${s.monthDisplay} #${s.folioNumber}${s.duplicateFlagged ? ' 📌' : ''}`)
-            .join(' → ');
-
-          const dupHtml =
-            prompt.duplicatePair.length > 0
-              ? `<div class="dup-alert-box" style="margin-bottom:8px;">
-                  <strong>⚠️ ¡SOSPECHA DE DUPLICADO!</strong><br/>
-                  Folios <strong>#${prompt.duplicatePair[0].folioNumber}</strong> y <strong>#${prompt.duplicatePair[1].folioNumber}</strong> comparten expediente <code>${prompt.duplicatePair[0].expCode}</code> en <strong>${prompt.duplicatePair[0].monthDisplay} ${prompt.year}</strong>.
-                </div>`
-              : '';
-
-          this.elInspector.innerHTML = `
-            ${dupHtml}
-            <div class="sheet-cover">
-              <div class="cover-header">
-                <span>MICRO 3/3 · SELLAR VERDE</span>
-                <span>DESTINO ${prompt.targetCubicleCode}</span>
-              </div>
-              <div class="cover-focus-box" style="background:${tInfo.colorHex}26; border-color:${tInfo.colorHex};">
-                <div class="cover-focus-label" style="color:#0f172a;">${prompt.cardstockAdded ? '✓ CARTULINA COLOCADA' : 'AÑADIR CARTULINA DE COLOR'}</div>
-                <div class="cover-focus-val" style="font-size:19px;">${prompt.year} · ${tInfo.shortLabel}</div>
-              </div>
-              <div class="cover-meta-item">Orden Ene→Dic: <strong>${orderedList}</strong></div>
-            </div>
-          `;
-          return;
-        }
+            <div class="slip-big" style="font-size:15px;">📌 DUP</div>
+          </div>
+        `;
+        return;
       }
     }
 
-    this.elInspector.classList.add('hidden');
-  }
-
-  private renderLog(engine: ArchiveGameEngine): void {
-    const entries = engine.getState().log.slice(0, 14);
-    this.elLogList.innerHTML = entries
-      .map(
-        (e) =>
-          `<li class="tone-${e.tone}"><strong>[T${e.turnNumber}·${e.role}]</strong> ${e.message}</li>`
-      )
-      .join('');
+    this.elContextSlip.classList.add('hidden');
   }
 
   private renderActionDock(engine: ArchiveGameEngine): void {
     const state = engine.getState();
-    const role = ROLES[state.activeRole];
     this.elActionDock.innerHTML = '';
+
+    const makeBtn = (
+      text: string,
+      className: string,
+      hintKey: string,
+      onClick: () => void,
+      title?: string
+    ): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.className = `action-btn ${className}`;
+      btn.textContent = text;
+      btn.dataset.hintKey = hintKey;
+      if (title) btn.title = title;
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
 
     // PASO 0: SEMÁFORO DE ZONAS
     if (state.phase === 'PASO_0_SEMAFORO') {
@@ -507,106 +465,73 @@ export class HudController {
           ? 'AMARILLO'
           : 'VERDE';
 
-      const title = document.createElement('div');
-      title.className = 'dock-title';
-      title.textContent = `Paso 0 · Turno de ${role.name} (Rol ${role.id}) — Clic en el cuarto 3D o usa el botón:`;
-      this.elActionDock.appendChild(title);
-
-      const row = document.createElement('div');
-      row.className = 'dock-btn-row';
-
-      const btn = document.createElement('button');
       if (nextTag === 'ROJO') {
-        btn.className = 'action-btn red';
-        btn.textContent = '🔴 Etiquetar ZONA ROJA (Cajas del piso y estantes sin auditar)';
+        this.elActionDock.appendChild(
+          makeBtn('🔴 Marcar Zona Roja', 'red', 'semaforo-ROJO', () =>
+            this.callbacks.onTagSemaforo('ROJO')
+          )
+        );
       } else if (nextTag === 'AMARILLO') {
-        btn.className = 'action-btn yellow';
-        btn.textContent = '🟡 Etiquetar ZONA AMARILLA (8 cajas centrales + 3 mesas)';
+        this.elActionDock.appendChild(
+          makeBtn('🟡 Marcar Zona Amarilla', 'yellow', 'semaforo-AMARILLO', () =>
+            this.callbacks.onTagSemaforo('AMARILLO')
+          )
+        );
       } else {
-        btn.className = 'action-btn green';
-        btn.textContent = '🟢 Sellar ZONA VERDE inicial (Cubículos vacíos · Prohibido Rojo→Verde)';
+        this.elActionDock.appendChild(
+          makeBtn('🟢 Marcar Zona Verde', 'green', 'semaforo-VERDE', () =>
+            this.callbacks.onTagSemaforo('VERDE')
+          )
+        );
       }
-      btn.addEventListener('click', () => this.callbacks.onTagSemaforo(nextTag));
-      row.appendChild(btn);
-      this.elActionDock.appendChild(row);
       return;
     }
 
     // PASO 1A: FASE MAP
     if (state.phase === 'PASO_1A_MAP') {
       const hand = state.mapHand;
-
       if (hand.kind === 'NONE') {
-        const recId = engine.getRecommendedRedSourceId(state.activeRole);
-        const title = document.createElement('div');
-        title.className = 'dock-title';
-        title.textContent = `Fase MAP · ${role.name} (Rol ${role.id}): Elige una fuente ROJA para vaciar en paralelo (o haz clic en 3D):`;
-        this.elActionDock.appendChild(title);
-
-        const row = document.createElement('div');
-        row.className = 'dock-btn-row';
-
         for (const sid of engine.getNonEmptyRedSources()) {
           const src = state.redSources[sid];
           const isTim = Boolean(src.timsortMajorityYear && !src.timsortUsed);
-          const isRec = sid === recId;
           const occupant = engine.getRedSourceOccupant(sid, state.activeRole);
-          const btn = document.createElement('button');
-          btn.className = `action-btn ${isTim ? 'timsort' : 'red'} ${isRec ? 'suggested' : ''} ${occupant ? 'occupied' : ''}`;
           const shortLbl = src.cubicleCode ? src.cubicleCode : src.id.replace('CAJA_PISO_', 'Caja #');
-          const occSuffix = occupant ? ` · 👤${occupant}` : '';
-          btn.textContent = `${isRec ? '⭐ ' : ''}${isTim ? '⚡ ' : '🔴 '}${shortLbl} (${src.sheetIds.length}h${isTim ? ' Timsort' : ''}${occSuffix})`;
-          if (occupant) {
-            btn.title = `${ROLES[occupant].shortName} (Rol ${occupant}) ya está vaciando esta fuente en paralelo`;
-          }
-          btn.addEventListener('click', () => this.callbacks.onPickRedSource(sid));
-          row.appendChild(btn);
+          const cls = `${isTim ? 'timsort' : 'red'} ${occupant ? 'occupied' : ''}`;
+          const label = `${isTim ? '⚡' : '🔴'} ${shortLbl} (${src.sheetIds.length})`;
+          const tip = occupant
+            ? `En uso por ${ROLES[occupant].shortName}`
+            : `Tomar de ${src.label}`;
+          this.elActionDock.appendChild(
+            makeBtn(label, cls, `red-${sid}`, () => this.callbacks.onPickRedSource(sid), tip)
+          );
         }
-
-        this.elActionDock.appendChild(row);
         return;
       }
 
-      // Con hoja o bloque Timsort en mano -> 8 cajas Amarillas
-      const title = document.createElement('div');
-      title.className = 'dock-title';
-      title.textContent =
-        hand.kind === 'TIMSORT_BLOCK'
-          ? hand.extractedIntruderIds.length < hand.intruderIds.length
-            ? `⚡ Atajo Timsort (${role.shortName}): Deposita el colado en su Caja Amarilla:`
-            : `⚡ Atajo Timsort (${role.shortName}): Deposita el bloque de ${hand.bulkSheetIds.length} hojas en Caja Amarilla ${hand.majorityYear}:`
-          : `Fase MAP (${role.shortName}): Deposita la hoja en su Caja Amarilla (lee SOLO el Año):`;
-      this.elActionDock.appendChild(title);
-
-      const row = document.createElement('div');
-      row.className = 'dock-btn-row';
-
+      // Con hoja o bloque Timsort -> 8 cajas Amarillas compactas
       for (const key of YELLOW_BOX_KEYS) {
         const count = state.yellowBoxes[key].length;
-        const btn = document.createElement('button');
-        btn.className = `action-btn ${key === 'RARAS' ? 'raras' : 'yellow'}`;
-        btn.textContent = `${key === 'RARAS' ? '⚠️ ! RARAS' : `📦 ${key}`} (${count})`;
-        btn.addEventListener('click', () => this.callbacks.onDepositYellow(key));
-        row.appendChild(btn);
+        const cls = key === 'RARAS' ? 'raras' : 'yellow';
+        const label = key === 'RARAS' ? `! RARAS (${count})` : `${key} (${count})`;
+        this.elActionDock.appendChild(
+          makeBtn(label, cls, `yellow-${key}`, () => this.callbacks.onDepositYellow(key))
+        );
       }
 
-      // Botón pedagógico para comprobar la regla estricta Rojo -> Verde
       if (hand.kind === 'SINGLE_SHEET') {
-        const testGreenBtn = document.createElement('button');
-        testGreenBtn.className = 'action-btn danger-outline';
-        testGreenBtn.title = 'Probar la regla del Semáforo (está prohibido)';
-        testGreenBtn.textContent = '🚫 Probar meter a Verde';
-        testGreenBtn.addEventListener('click', () => this.callbacks.onTryRedToGreen('E3-F1'));
-        row.appendChild(testGreenBtn);
-
-        const cancelBtn = document.createElement('button');
-        cancelBtn.className = 'action-btn';
-        cancelBtn.textContent = '↩ Cambiar caja';
-        cancelBtn.addEventListener('click', () => this.callbacks.onCancelHand());
-        row.appendChild(cancelBtn);
+        this.elActionDock.appendChild(
+          makeBtn(
+            '🚫 Probar Verde',
+            'danger-outline',
+            'try-green',
+            () => this.callbacks.onTryRedToGreen('E3-F1'),
+            'Comprobar regla: prohibido Rojo directo a Verde'
+          )
+        );
+        this.elActionDock.appendChild(
+          makeBtn('↩', '', 'cancel-hand', () => this.callbacks.onCancelHand(), 'Devolver hoja')
+        );
       }
-
-      this.elActionDock.appendChild(row);
       return;
     }
 
@@ -615,138 +540,116 @@ export class HudController {
       const prompt = engine.getCurrentReducePrompt();
       if (!prompt) return;
 
-      const title = document.createElement('div');
-      title.className = 'dock-title';
-      title.textContent = `Fase REDUCE · ${role.name} (${role.deskLabel}) · Año ${prompt.year}:`;
-      this.elActionDock.appendChild(title);
-
-      const row = document.createElement('div');
-      row.className = 'dock-btn-row';
-
       if (prompt.microStep === 'MICRO_1_TURNO') {
         for (const t of TURNO_ORDER) {
           const tInfo = TURNOS[t];
-          const btn = document.createElement('button');
-          btn.className = `action-btn t${t}`;
-          btn.textContent = `Pila ${tInfo.shortLabel}`;
-          btn.addEventListener('click', () => this.callbacks.onReduceTurno(t));
-          row.appendChild(btn);
+          this.elActionDock.appendChild(
+            makeBtn(tInfo.shortLabel, `t${t}`, `turno-${t}`, () => this.callbacks.onReduceTurno(t))
+          );
         }
-      } else if (prompt.microStep === 'MICRO_2_MES') {
-        const tInfo = TURNOS[prompt.activeTurno!];
-        const btn = document.createElement('button');
-        btn.className = 'action-btn primary';
-        btn.textContent = `📅 Separar ${prompt.year} · ${tInfo.shortLabel} (${prompt.sheets.length}h) por Mes (${prompt.year === 2026 ? 'Ene–Nov' : 'Ene–Dic'})`;
-        btn.addEventListener('click', () => this.callbacks.onReduceMonth());
-        row.appendChild(btn);
-      } else if (prompt.microStep === 'MICRO_3_SELLAR') {
-        const tInfo = TURNOS[prompt.activeTurno!];
-
-        if (prompt.duplicatePair.length > 0) {
-          const btnFlag = document.createElement('button');
-          btnFlag.className = 'action-btn red';
-          btnFlag.textContent = '📌 Pegar Post-it Rojo "POSIBLE DUP." (conservar ambos folios)';
-          btnFlag.addEventListener('click', () => this.callbacks.onResolveDuplicate('FLAG_POST_IT'));
-          row.appendChild(btnFlag);
-
-          const btnDiscard = document.createElement('button');
-          btnDiscard.className = 'action-btn danger-outline';
-          btnDiscard.textContent = '🗑️ Descartar una copia';
-          btnDiscard.addEventListener('click', () => this.callbacks.onResolveDuplicate('DISCARD_ONE'));
-          row.appendChild(btnDiscard);
-
-          const btnMerge = document.createElement('button');
-          btnMerge.className = 'action-btn danger-outline';
-          btnMerge.textContent = '📎 Fusionar en 1 folio';
-          btnMerge.addEventListener('click', () => this.callbacks.onResolveDuplicate('MERGE'));
-          row.appendChild(btnMerge);
-        } else if (!prompt.cardstockAdded) {
-          const btnCard = document.createElement('button');
-          btnCard.className = `action-btn t${tInfo.id}`;
-          btnCard.textContent = `🗂️ Añadir Cartulina ${tInfo.colorName.toUpperCase()} (${tInfo.shortLabel})`;
-          btnCard.addEventListener('click', () => this.callbacks.onAddCardstock());
-          row.appendChild(btnCard);
-        } else {
-          const btnSeal = document.createElement('button');
-          btnSeal.className = 'action-btn green';
-          btnSeal.textContent = `🟢 Guardar y Sellar en Cubículo VERDE ${prompt.targetCubicleCode} (o clic en el estante 3D)`;
-          btnSeal.addEventListener('click', () => this.callbacks.onSealCubicle(prompt.targetCubicleCode!));
-          row.appendChild(btnSeal);
-        }
+        return;
       }
 
-      this.elActionDock.appendChild(row);
+      if (prompt.microStep === 'MICRO_2_MES') {
+        const tInfo = TURNOS[prompt.activeTurno!];
+        const range = prompt.year === 2026 ? 'Ene–Nov' : 'Ene–Dic';
+        this.elActionDock.appendChild(
+          makeBtn(
+            `📅 Separar ${tInfo.shortLabel} por Mes (${range})`,
+            'primary',
+            'reduce-month',
+            () => this.callbacks.onReduceMonth()
+          )
+        );
+        return;
+      }
+
+      if (prompt.microStep === 'MICRO_3_SELLAR') {
+        const tInfo = TURNOS[prompt.activeTurno!];
+        if (prompt.duplicatePair.length > 0) {
+          this.elActionDock.appendChild(
+            makeBtn('📌 Post-it "POSIBLE DUP."', 'red', 'dup-flag', () =>
+              this.callbacks.onResolveDuplicate('FLAG_POST_IT')
+            )
+          );
+          this.elActionDock.appendChild(
+            makeBtn('🗑️ Descartar', 'danger-outline', 'dup-discard', () =>
+              this.callbacks.onResolveDuplicate('DISCARD_ONE')
+            )
+          );
+          this.elActionDock.appendChild(
+            makeBtn('📎 Fusionar', 'danger-outline', 'dup-merge', () =>
+              this.callbacks.onResolveDuplicate('MERGE')
+            )
+          );
+        } else if (!prompt.cardstockAdded) {
+          this.elActionDock.appendChild(
+            makeBtn(`🗂️ Cartulina ${tInfo.colorName}`, `t${tInfo.id}`, 'cardstock', () =>
+              this.callbacks.onAddCardstock()
+            )
+          );
+        } else {
+          this.elActionDock.appendChild(
+            makeBtn(
+              `🟢 Sellar en ${prompt.targetCubicleCode}`,
+              'green',
+              `seal-${prompt.targetCubicleCode}`,
+              () => this.callbacks.onSealCubicle(prompt.targetCubicleCode!)
+            )
+          );
+        }
+      }
       return;
     }
 
-    // CIERRE: ! RARAS
+    // CIERRE ! RARAS
     if (state.phase === 'PASO_FINAL_RARAS') {
-      const title = document.createElement('div');
-      title.className = 'dock-title';
-      title.textContent = 'Cierre · Turno de José Sócola (Rol C · Líder de Proyecto):';
-      this.elActionDock.appendChild(title);
-
-      const row = document.createElement('div');
-      row.className = 'dock-btn-row';
-      const btn = document.createElement('button');
-      btn.className = 'action-btn raras';
-      btn.textContent = `⚠️ Resguardar ${state.yellowBoxes.RARAS.length} hojas ! RARAS separadas en ${RARAS_REVIEW_CUBICLE} (Revisión Líder)`;
-      btn.addEventListener('click', () => this.callbacks.onSealRaras());
-      row.appendChild(btn);
-      this.elActionDock.appendChild(row);
+      this.elActionDock.appendChild(
+        makeBtn(
+          `⚠️ Guardar ! RARAS en ${RARAS_REVIEW_CUBICLE}`,
+          'raras',
+          'seal-raras',
+          () => this.callbacks.onSealRaras()
+        )
+      );
       return;
     }
 
     // COMPLETADO
-    const prog = engine.getProgress();
-    const title = document.createElement('div');
-    title.className = 'dock-title';
-    title.textContent = `🏁 Simulación completada (${prog.greenSealed + prog.rarasSealed}/${prog.total} hojas ordenadas en paralelo):`;
-    this.elActionDock.appendChild(title);
-
-    const row = document.createElement('div');
-    row.className = 'dock-btn-row';
-
-    const btnSummary = document.createElement('button');
-    btnSummary.className = 'action-btn green';
-    btnSummary.textContent = '🏆 Ver resumen de la jornada';
-    btnSummary.addEventListener('click', () => this.showVictoryModal(engine));
-    row.appendChild(btnSummary);
-
-    const btnRestart = document.createElement('button');
-    btnRestart.className = 'action-btn primary';
-    btnRestart.textContent = '🔄 Jugar otra vez (mezcla nueva)';
-    btnRestart.addEventListener('click', () => {
-      this.victoryModalShown = false;
-      this.callbacks.onReset(true);
-    });
-    row.appendChild(btnRestart);
-    this.elActionDock.appendChild(row);
+    this.elActionDock.appendChild(
+      makeBtn('🏆 Ver resumen', 'green', 'done-summary', () => this.showVictoryModal(engine))
+    );
+    this.elActionDock.appendChild(
+      makeBtn('🔄 Jugar otra vez', 'primary', 'done-restart', () => {
+        this.victoryModalShown = false;
+        this.callbacks.onReset(true);
+      })
+    );
   }
 
   private showVictoryModal(engine: ArchiveGameEngine): void {
     const p = engine.getProgress();
     const totalGreenCubicles = VALID_YEARS.length * TURNO_ORDER.length;
     this.elVictoryBody.innerHTML = `
-      <p style="font-size:14px; line-height:1.5; margin-bottom:10px;">
-        El equipo completó el ordenamiento físico paralelo respetando el <strong>Semáforo de Zonas</strong>, la <strong>Fase MAP con Atajo Timsort</strong> y las <strong>3 micro-pasadas de la Fase REDUCE</strong> en las 3 mesas independientes.
+      <p style="font-size:13.5px; line-height:1.5; margin-bottom:10px;">
+        Completaron el ordenamiento físico paralelo respetando el <strong>Semáforo</strong>, la <strong>Fase MAP con Timsort</strong> y las <strong>3 micro-pasadas de REDUCE</strong> en las 3 mesas.
       </p>
       <div class="victory-stats">
         <div class="v-stat">
           <div class="v-stat-num">${p.greenSealed}/${p.validTotal}</div>
-          <div class="v-stat-label">Hojas selladas en ${totalGreenCubicles} cubículos Verdes (E1-F1..E${VALID_YEARS.length}-F${TURNO_ORDER.length})</div>
+          <div class="v-stat-label">Hojas en ${totalGreenCubicles} cubículos Verdes</div>
         </div>
         <div class="v-stat">
           <div class="v-stat-num" style="color:#fbbf24;">${p.rarasSealed}/${p.rarasTotal}</div>
-          <div class="v-stat-label">Hojas ! RARAS separadas en ${RARAS_REVIEW_CUBICLE}</div>
+          <div class="v-stat-label">! RARAS separadas en ${RARAS_REVIEW_CUBICLE}</div>
         </div>
         <div class="v-stat">
           <div class="v-stat-num" style="color:#22d3ee;">${p.timsortBlocksUsed}/${p.timsortBlocksTotal}</div>
-          <div class="v-stat-label">Bloques Timsort movidos sin barajar</div>
+          <div class="v-stat-label">Bloques Timsort intactos</div>
         </div>
         <div class="v-stat">
           <div class="v-stat-num" style="color:#fb7185;">${p.duplicatesFlagged}/${p.duplicatesTotal}</div>
-          <div class="v-stat-label">Pares duplicados con Post-it Rojo (0 destruidos)</div>
+          <div class="v-stat-label">Duplicados con Post-it (0 botados)</div>
         </div>
         <div class="v-stat">
           <div class="v-stat-num" style="color:#93c5fd;">${p.turnsByRole.A} / ${p.turnsByRole.B} / ${p.turnsByRole.C}</div>
@@ -754,7 +657,7 @@ export class HudController {
         </div>
         <div class="v-stat">
           <div class="v-stat-num" style="color:${p.mistakesCount === 0 ? '#4ade80' : '#fdba74'};">${p.mistakesCount}</div>
-          <div class="v-stat-label">Correcciones educativas (${p.semaforoViolationsBlocked} Rojo→Verde)</div>
+          <div class="v-stat-label">Reglas probadas (${p.semaforoViolationsBlocked} Rojo→Verde)</div>
         </div>
       </div>
     `;

@@ -83,10 +83,27 @@ export interface DeskVisual {
 export interface AvatarVisual {
   role: RoleId;
   group: THREE.Group;
+  bodyGroup: THREE.Group;
+  nameSprite: THREE.Sprite;
   haloMesh: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
   targetPos: THREE.Vector3;
   waypoints: THREE.Vector3[];
+}
+
+export type BeaconOrientation = 'TOP' | 'BACK_WALL' | 'LEFT_WALL';
+
+export interface ObjectiveBeaconVisual {
+  group: THREE.Group;
+  arrowGroup: THREE.Group;
+  arrowMat: THREE.MeshStandardMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  beamMesh: THREE.Mesh;
+  beamMat: THREE.MeshBasicMaterial;
+  worldPos: THREE.Vector3;
+  orientation: BeaconOrientation;
+  colorHex: string;
 }
 
 export interface RoomHandles {
@@ -95,7 +112,10 @@ export interface RoomHandles {
   yellowBoxes: Record<YellowBoxKey, YellowBoxVisual>;
   desks: Record<DeskId, DeskVisual>;
   avatars: Record<RoleId, AvatarVisual>;
+  beacon: ObjectiveBeaconVisual;
   interactiveMeshes: THREE.Object3D[];
+  /** Objetos de respaldo (avatares y tableros de mesas) para no tragar clics silenciosamente */
+  fallbackHitMeshes: THREE.Object3D[];
   zoneBanners: {
     red: THREE.Object3D;
     yellow: THREE.Object3D;
@@ -114,14 +134,18 @@ export interface InteractiveUserData {
     | 'YELLOW_BOX'
     | 'CUBICLE'
     | 'DESK_TURNO_PAD'
-    | 'DESK_MONTH_RACK';
+    | 'DESK_MONTH_RACK'
+    | 'AVATAR'
+    | 'DESK_SURFACE';
   id: string;
   deskId?: DeskId;
   turno?: TurnoId;
+  roleId?: RoleId;
 }
 
 export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   const interactiveMeshes: THREE.Object3D[] = [];
+  const fallbackHitMeshes: THREE.Object3D[] = [];
   const cubicles: Record<string, CubicleVisual> = {};
   const redBoxes: Record<string, RedBoxVisual> = {};
   const yellowBoxes = {} as Record<YellowBoxKey, YellowBoxVisual>;
@@ -673,8 +697,8 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     const badgeSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: badgeTex, transparent: true })
     );
-    badgeSprite.position.set(0, h + 0.46, 0);
-    badgeSprite.scale.set(0.84, 0.3, 1);
+    badgeSprite.position.set(0, h + 0.4, 0);
+    badgeSprite.scale.set(0.64, 0.22, 1);
     g.add(badgeSprite);
 
     const hitMesh = new THREE.Mesh(
@@ -786,8 +810,8 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     const badgeSprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: badgeTex, transparent: true })
     );
-    badgeSprite.position.set(0, h + 0.36, 0);
-    badgeSprite.scale.set(0.72, 0.28, 1);
+    badgeSprite.position.set(0, h + 0.34, 0);
+    badgeSprite.scale.set(0.62, 0.23, 1);
     g.add(badgeSprite);
 
     const hitMesh = new THREE.Mesh(
@@ -1001,13 +1025,27 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
       new THREE.SpriteMaterial({ map: badgeTex, transparent: true })
     );
     if (isDarkOfficeDesk) {
-      badgeSprite.position.set(0.24, deskH + 0.52, 0.08);
-      badgeSprite.scale.set(0.96, 0.245, 1);
+      badgeSprite.position.set(0.24, deskH + 0.5, 0.08);
+      badgeSprite.scale.set(0.82, 0.21, 1);
     } else {
-      badgeSprite.position.set(0.42, deskH + 0.36, -0.44);
-      badgeSprite.scale.set(1.02, 0.26, 1);
+      badgeSprite.position.set(0.42, deskH + 0.34, -0.44);
+      badgeSprite.scale.set(0.84, 0.21, 1);
     }
     g.add(badgeSprite);
+
+    // Superficie de respaldo clicable del tablero (nunca bloquea tapetes ni bandeja)
+    const surfaceHitMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(deskW, 0.16, deskD),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    surfaceHitMesh.position.set(0, deskH + 0.04, 0);
+    surfaceHitMesh.userData = {
+      interactiveType: 'DESK_SURFACE',
+      id: deskId,
+      deskId
+    } satisfies InteractiveUserData;
+    g.add(surfaceHitMesh);
+    fallbackHitMeshes.push(surfaceHitMesh);
 
     g.updateMatrixWorld(true);
     const worldCenter = new THREE.Vector3(pos.x, deskH + 0.18, pos.z);
@@ -1121,6 +1159,9 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     g.position.copy(initialAvatarPos[roleId]);
     scene.add(g);
 
+    const bodyGroup = new THREE.Group();
+    g.add(bodyGroup);
+
     const shirtMat = new THREE.MeshStandardMaterial({ color: info.colorHex, roughness: 0.55 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b894, roughness: 0.65 });
@@ -1131,35 +1172,49 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
       const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.52, 6, 10), pantsMat);
       leg.position.set(lx, 0.36, 0);
       leg.castShadow = true;
-      g.add(leg);
+      bodyGroup.add(leg);
     }
 
     // Torso (polo/chaleco del color del rol)
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.42, 8, 12), shirtMat);
     torso.position.set(0, 0.98, 0);
     torso.castShadow = true;
-    g.add(torso);
+    bodyGroup.add(torso);
 
     // Brazos
     for (const ax of [-0.25, 0.25]) {
       const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.36, 6, 10), shirtMat);
       arm.position.set(ax, 0.96, 0);
       arm.rotation.z = ax < 0 ? 0.14 : -0.14;
-      g.add(arm);
+      bodyGroup.add(arm);
     }
 
     // Cabeza + cabello
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 14), skinMat);
     head.position.set(0, 1.44, 0);
     head.castShadow = true;
-    g.add(head);
+    bodyGroup.add(head);
 
     const hair = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
       hairMat
     );
     hair.position.set(0, 1.46, -0.01);
-    g.add(hair);
+    bodyGroup.add(hair);
+
+    // Caja clicable de respaldo sobre el avatar (orienta al jugador si hace clic en un personaje)
+    const avatarHit = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.28, 1.65, 10),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    );
+    avatarHit.position.set(0, 0.85, 0);
+    avatarHit.userData = {
+      interactiveType: 'AVATAR',
+      id: `AVATAR_${roleId}`,
+      roleId
+    } satisfies InteractiveUserData;
+    bodyGroup.add(avatarHit);
+    fallbackHitMeshes.push(avatarHit);
 
     // Anillo luminoso en el piso para indicar quién tiene el turno activo
     const haloMat = new THREE.MeshBasicMaterial({
@@ -1173,24 +1228,26 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     haloMesh.position.set(0, 0.018, 0);
     g.add(haloMesh);
 
-    // Cartel flotante sobre la cabeza
+    // Cartel compacto sobre la cabeza (sin sobrecarga de texto)
     const nameTex = createLabelTexture(
       `${roleId} · ${info.shortName}`,
-      info.badge.replace(`Rol ${roleId} · `, ''),
+      '',
       info.colorHex,
       '#ffffff',
       '#ffffff',
-      340,
-      102
+      300,
+      82
     );
     const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex, transparent: true }));
-    nameSprite.position.set(0, 1.84, 0);
-    nameSprite.scale.set(0.78, 0.23, 1);
+    nameSprite.position.set(0, 1.82, 0);
+    nameSprite.scale.set(0.6, 0.165, 1);
     g.add(nameSprite);
 
     avatars[roleId] = {
       role: roleId,
       group: g,
+      bodyGroup,
+      nameSprite,
       haloMesh,
       haloMat,
       targetPos: initialAvatarPos[roleId].clone(),
@@ -1198,10 +1255,77 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     };
   }
 
-  // Resolver anclas para animaciones de hojas volando entre contenedores 3D
+  // -------------------------------------------------------------------------
+  // 10. MARCADOR PERMANENTE 3D DE OBJETIVO (Flecha/baliza flotante + anillo)
+  // -------------------------------------------------------------------------
+  const beaconGroup = new THREE.Group();
+  beaconGroup.visible = false;
+  scene.add(beaconGroup);
+
+  const arrowGroup = new THREE.Group();
+  beaconGroup.add(arrowGroup);
+
+  const arrowMat = new THREE.MeshStandardMaterial({
+    color: 0xfacc15,
+    emissive: 0xfacc15,
+    emissiveIntensity: 0.72,
+    roughness: 0.25,
+    metalness: 0.15
+  });
+
+  // Punta cónica invertida apuntando directo al objetivo
+  const coneMesh = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.28, 4), arrowMat);
+  coneMesh.rotation.x = Math.PI;
+  coneMesh.position.set(0, 0.14, 0);
+  arrowGroup.add(coneMesh);
+
+  // Corona diamante brillante encima
+  const capMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), arrowMat);
+  capMesh.position.set(0, 0.36, 0);
+  arrowGroup.add(capMesh);
+
+  // Anillo pulsante en la superficie del objetivo
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  });
+  const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.24, 0.34, 32), ringMat);
+  ringMesh.rotation.x = -Math.PI / 2;
+  beaconGroup.add(ringMesh);
+
+  // Haz vertical translúcido muy suave que ayuda a ubicar el marcador desde 1ª, 3ª y 4ª persona
+  const beaconBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.18,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  const beamMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.12, 1.35, 16, 1, true), beaconBeamMat);
+  beamMesh.position.set(0, 0.68, 0);
+  beaconGroup.add(beamMesh);
+
+  const beacon: ObjectiveBeaconVisual = {
+    group: beaconGroup,
+    arrowGroup,
+    arrowMat,
+    ringMesh,
+    ringMat,
+    beamMesh,
+    beamMat: beaconBeamMat,
+    worldPos: new THREE.Vector3(),
+    orientation: 'TOP',
+    colorHex: '#facc15'
+  };
+
+  // Resolver anclas para animaciones y marcador 3D entre contenedores
   const getAnchorPosition = (id: string): THREE.Vector3 => {
     if (redBoxes[id]) return redBoxes[id].worldCenter.clone();
     if (cubicles[id]) return cubicles[id].worldCenter.clone();
+    if (yellowBoxes[id as YellowBoxKey]) return yellowBoxes[id as YellowBoxKey].worldCenter.clone();
     if (id.startsWith('RED_')) {
       const code = id.replace('RED_', '').replace('_', '-');
       if (cubicles[code]) return cubicles[code].worldCenter.clone();
@@ -1236,7 +1360,9 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     yellowBoxes,
     desks,
     avatars,
+    beacon,
     interactiveMeshes,
+    fallbackHitMeshes,
     zoneBanners,
     whiteboard: {
       canvas: wbCanvas,
