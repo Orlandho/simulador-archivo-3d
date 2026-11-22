@@ -1,10 +1,10 @@
 import './style.css';
-import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE } from './game/constants';
+import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE, ROLES } from './game/constants';
 import { ArchiveGameEngine } from './game/engine';
 import type { ActionResult, YellowBoxKey } from './game/types';
 import { AudioFx } from './scene/AudioFx';
 import type { InteractiveUserData } from './scene/RoomBuilder';
-import { SceneManager } from './scene/SceneManager';
+import { SceneManager, type CameraPovMode } from './scene/SceneManager';
 import { HudController } from './ui/HudController';
 
 const engine = new ArchiveGameEngine(202611);
@@ -12,7 +12,12 @@ const audio = new AudioFx();
 
 const viewport = document.getElementById('viewport-3d')!;
 
-function applyResult(res: ActionResult, allowAutoFocus = true, suppressPackets = false): void {
+function applyResult(
+  res: ActionResult,
+  allowAutoFocus = true,
+  suppressPackets = false,
+  forceToast = false
+): void {
   const prevPhase = sceneManager.getLastSyncedPhase();
   const curState = engine.getState();
   const phaseChanged = prevPhase !== null && prevPhase !== curState.phase;
@@ -27,9 +32,10 @@ function applyResult(res: ActionResult, allowAutoFocus = true, suppressPackets =
     else audio.playSuccess();
   } else {
     audio.playError();
+    sceneManager.triggerBeaconFlare();
   }
 
-  hud.showToast(res);
+  hud.showToast(res, forceToast || phaseChanged);
   hud.render(engine);
   sceneManager.syncFromEngine(engine, allowAutoFocus && res.ok);
 
@@ -40,9 +46,26 @@ function applyResult(res: ActionResult, allowAutoFocus = true, suppressPackets =
   }
 }
 
-/** Traduce cualquier clic directo en la escena 3D a la acción correspondiente del motor */
+/** Traduce cualquier clic 3D (incluidos avatares y tableros) sin dejar nunca al jugador atascado */
 function handle3DInteract(data: InteractiveUserData): void {
   const state = engine.getState();
+  const objective = engine.getCurrentObjective();
+
+  // Clic sobre un avatar (Orlando / Felix / José): orientar hacia el marcador brillante
+  if (data.interactiveType === 'AVATAR') {
+    const activeInfo = ROLES[state.activeRole];
+    sceneManager.triggerBeaconFlare();
+    hud.showToast(
+      {
+        ok: true,
+        tone: 'info',
+        feedback: `Turno de ${activeInfo.name}: ${objective.nowShort} (sigue el marcador brillante).`,
+        events: []
+      },
+      true
+    );
+    return;
+  }
 
   // PASO 0: SEMÁFORO DE ZONAS
   if (state.phase === 'PASO_0_SEMAFORO') {
@@ -50,17 +73,18 @@ function handle3DInteract(data: InteractiveUserData): void {
       applyResult(engine.tagSemaforoZone('ROJO'));
       return;
     }
-    if (data.interactiveType === 'YELLOW_BOX') {
+    if (
+      data.interactiveType === 'YELLOW_BOX' ||
+      data.interactiveType === 'DESK_SURFACE' ||
+      data.interactiveType === 'DESK_TURNO_PAD' ||
+      data.interactiveType === 'DESK_MONTH_RACK'
+    ) {
       applyResult(engine.tagSemaforoZone('AMARILLO'));
       return;
     }
     if (data.interactiveType === 'CUBICLE') {
       const cub = state.cubicles[data.id];
-      if (!cub.initialEmpty) {
-        applyResult(engine.tagSemaforoZone('ROJO'));
-      } else {
-        applyResult(engine.tagSemaforoZone('VERDE'));
-      }
+      applyResult(engine.tagSemaforoZone(cub.initialEmpty ? 'VERDE' : 'ROJO'));
       return;
     }
     return;
@@ -78,7 +102,6 @@ function handle3DInteract(data: InteractiveUserData): void {
     }
     if (data.interactiveType === 'CUBICLE') {
       const cub = state.cubicles[data.id];
-      // ¿Es un cubículo Rojo con hojas sin auditar?
       const redSourceId = state.redSourceOrder.find(
         (sid) =>
           state.redSources[sid].cubicleCode === data.id &&
@@ -88,19 +111,33 @@ function handle3DInteract(data: InteractiveUserData): void {
         applyResult(engine.pickFromRedSource(redSourceId));
         return;
       }
-      // Si el jugador tiene papel Rojo en la mano y hace clic en un cubículo Verde -> ¡Bloquear regla estricta!
       if (cub.zone === 'GREEN' && state.mapHand.kind !== 'NONE') {
         applyResult(engine.attemptDropRedIntoGreenCubicle(data.id), false);
         return;
       }
-      hud.showToast({
-        ok: true,
-        tone: 'info',
-        feedback: `Cubículo ${data.id} (${cub.zone === 'GREEN' ? '🟢 Zona Verde limpia: prohibido meter papel Rojo directo' : 'Vacío'}).`,
-        events: []
-      });
+      sceneManager.triggerBeaconFlare();
+      hud.showToast(
+        {
+          ok: true,
+          tone: 'info',
+          feedback: `Ahora: ${objective.nowShort}.`,
+          events: []
+        },
+        true
+      );
       return;
     }
+    // Clic en mesas durante Fase MAP -> orientar claramente
+    sceneManager.triggerBeaconFlare();
+    hud.showToast(
+      {
+        ok: true,
+        tone: 'info',
+        feedback: `Las mesas se usan en Fase REDUCE. Ahora: ${objective.nowShort}.`,
+        events: []
+      },
+      true
+    );
     return;
   }
 
@@ -113,7 +150,7 @@ function handle3DInteract(data: InteractiveUserData): void {
           {
             ok: false,
             tone: 'warning',
-            feedback: `Ahora es turno de ${activeDeskId.replace('_', ' ')} (Rol ${state.activeRole}), no de ${data.deskId?.replace('_', ' ')}.`,
+            feedback: `Turno de ${ROLES[state.activeRole].shortName} en ${activeDeskId.replace('_', ' ')}.`,
             events: []
           },
           false
@@ -124,13 +161,13 @@ function handle3DInteract(data: InteractiveUserData): void {
       return;
     }
 
-    if (data.interactiveType === 'DESK_MONTH_RACK') {
+    if (data.interactiveType === 'DESK_MONTH_RACK' || data.interactiveType === 'DESK_SURFACE') {
       if (data.deskId !== activeDeskId) {
         applyResult(
           {
             ok: false,
             tone: 'warning',
-            feedback: `Ahora trabaja ${activeDeskId.replace('_', ' ')} (Rol ${state.activeRole}).`,
+            feedback: `Ahora trabaja ${ROLES[state.activeRole].shortName} en ${activeDeskId.replace('_', ' ')}.`,
             events: []
           },
           false
@@ -138,6 +175,19 @@ function handle3DInteract(data: InteractiveUserData): void {
         return;
       }
       const prompt = engine.getCurrentReducePrompt(activeDeskId);
+      if (prompt?.microStep === 'MICRO_1_TURNO') {
+        sceneManager.triggerBeaconFlare();
+        hud.showToast(
+          {
+            ok: true,
+            tone: 'info',
+            feedback: `Haz clic en el tapete de color marcado: ${objective.nowShort}.`,
+            events: []
+          },
+          true
+        );
+        return;
+      }
       if (prompt?.microStep === 'MICRO_3_SELLAR') {
         if (prompt.duplicatePair.length > 0) {
           applyResult(engine.resolveDuplicateAction('FLAG_POST_IT'), false);
@@ -147,14 +197,15 @@ function handle3DInteract(data: InteractiveUserData): void {
           applyResult(engine.addTurnoCardstock(), true);
           return;
         }
-        applyResult(
+        sceneManager.triggerBeaconFlare();
+        hud.showToast(
           {
             ok: true,
             tone: 'info',
-            feedback: `Cartulina lista. Haz clic en el cubículo VERDE ${prompt.targetCubicleCode} del estante blanco para sellar el bloque.`,
+            feedback: `Cartulina lista → haz clic en el cubículo Verde ${prompt.targetCubicleCode}.`,
             events: []
           },
-          false
+          true
         );
         return;
       }
@@ -166,13 +217,42 @@ function handle3DInteract(data: InteractiveUserData): void {
       applyResult(engine.sealBundleInGreenCubicle(data.id));
       return;
     }
+
+    sceneManager.triggerBeaconFlare();
+    hud.showToast(
+      {
+        ok: true,
+        tone: 'info',
+        feedback: `Ahora en tu mesa: ${objective.nowShort}.`,
+        events: []
+      },
+      true
+    );
     return;
   }
 
   // PASO FINAL: ! RARAS
-  if (state.phase === 'PASO_FINAL_RARAS' && data.interactiveType === 'CUBICLE') {
-    applyResult(engine.sealRarasForReview(data.id));
+  if (state.phase === 'PASO_FINAL_RARAS') {
+    if (data.interactiveType === 'CUBICLE') {
+      applyResult(engine.sealRarasForReview(data.id));
+      return;
+    }
+    sceneManager.triggerBeaconFlare();
+    hud.showToast(
+      {
+        ok: true,
+        tone: 'info',
+        feedback: `Haz clic en el cubículo ${RARAS_REVIEW_CUBICLE} (pared izquierda) para guardar ! RARAS.`,
+        events: []
+      },
+      true
+    );
   }
+}
+
+function setPovMode(mode: CameraPovMode): void {
+  hud.setActivePovButton(mode);
+  sceneManager.setPovMode(mode, engine);
 }
 
 const hud = new HudController({
@@ -188,7 +268,7 @@ const hud = new HudController({
   onSealCubicle: (code) => applyResult(engine.sealBundleInGreenCubicle(code)),
   onSealRaras: () => applyResult(engine.sealRarasForReview(RARAS_REVIEW_CUBICLE)),
   onFastRound: () => applyResult(engine.fastForwardOneRound(true)),
-  onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, true),
+  onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, true, true),
   onReset: (newRandomSeed) => {
     const nextSeed = newRandomSeed ? Math.floor(Date.now() % 1000000) : 202611;
     engine.reset(nextSeed);
@@ -196,18 +276,20 @@ const hud = new HudController({
     sceneManager.resetAvatarsToInitial();
     hud.render(engine);
     sceneManager.syncFromEngine(engine, true, true);
-    hud.showToast({
-      ok: true,
-      tone: 'info',
-      feedback: `🔄 Simulación reiniciada: ${engine.getProgress().total} hojas listas en Zona Roja para practicar Paso 0 → MAP → REDUCE.`,
-      events: []
-    });
+    hud.showToast(
+      {
+        ok: true,
+        tone: 'info',
+        feedback: `🔄 Reiniciado: ${engine.getProgress().total} hojas listas. Sigue el marcador brillante.`,
+        events: []
+      },
+      true
+    );
   },
+  onSetPovMode: (mode) => setPovMode(mode),
   onCameraPreset: (preset) => sceneManager.setCameraPreset(preset),
-  onToggleAutoFocus: () => {
-    sceneManager.autoFocusEnabled = !sceneManager.autoFocusEnabled;
-    return sceneManager.autoFocusEnabled;
-  },
+  onRecenterBeacon: () => sceneManager.recenterOnObjective(engine),
+  onIdleHintTriggered: () => sceneManager.triggerBeaconFlare(),
   onToggleMute: () => {
     audio.muted = !audio.muted;
     return audio.muted;
@@ -217,19 +299,27 @@ const hud = new HudController({
 const sceneManager = new SceneManager(
   viewport,
   handle3DInteract,
-  (hint) => hud.setHoverHint(hint)
+  (hint) => hud.setHoverHint(hint),
+  (info) => hud.updateOffscreenBeacon(info)
 );
 
-// Render inicial
+// Render inicial en 3ª Persona (cómodo por defecto)
+hud.setActivePovButton('3rd');
 hud.render(engine);
 sceneManager.syncFromEngine(engine, true, true);
 
-// Utilidad de solo lectura para verificación 3D automatizada (proyección de coordenadas / estado)
+// Utilidad de solo lectura para verificación 3D automatizada
 (window as unknown as Record<string, unknown>).__ARCHIVE_SIM__ = {
   getPhase: () => engine.getState().phase,
   getActiveRole: () => engine.getState().activeRole,
   getProgress: () => engine.getProgress(),
   getSignboard: () => engine.getSignboard(),
+  getObjective: () => engine.getCurrentObjective(),
+  getPovMode: () => sceneManager.getPovMode(),
+  setPovMode: (mode: CameraPovMode) => setPovMode(mode),
+  isBeaconVisible: () => sceneManager.isBeaconVisible(),
+  isIdleHintActive: () => hud.isIdleHintActive(),
+  getActiveHintButtonKey: () => hud.getActiveHintButtonKey(),
   projectTarget: (id: string) => sceneManager.getProjectedScreenPoint(id),
   peekAt: (x: number, y: number) => sceneManager.peekInteractiveAtClientPoint(x, y),
   isDeskPostItVisible: (deskId: 'MESA_A' | 'MESA_B' | 'MESA_C') => sceneManager.isDeskPostItVisible(deskId),

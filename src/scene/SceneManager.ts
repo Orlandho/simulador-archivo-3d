@@ -4,10 +4,25 @@ import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE, ROLES, TURNO_ORDER, TURNOS, YELLOW_
 import type { ArchiveGameEngine } from '../game/engine';
 import type { DeskId, GameAnimationEvent, PhaseId, RoleId } from '../game/types';
 import { computeAvatarWaypoints } from './avatarPath';
-import { buildFilingRoom, type InteractiveUserData, type RoomHandles } from './RoomBuilder';
+import {
+  buildFilingRoom,
+  type BeaconOrientation,
+  type InteractiveUserData,
+  type RoomHandles
+} from './RoomBuilder';
 import { drawLabelOnCanvas, drawWhiteboardCanvas } from './Textures';
 
 export type CameraPreset = 'overview' | 'shelves' | 'central' | 'desks';
+export type CameraPovMode = '3rd' | '1st' | '4th';
+
+export interface BeaconScreenInfo {
+  visible: boolean;
+  inView: boolean;
+  x: number;
+  y: number;
+  angleRad: number;
+  colorHex: string;
+}
 
 interface FlyingPacket {
   mesh: THREE.Mesh;
@@ -35,6 +50,13 @@ const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; targ
   desks: { pos: [-0.35, 3.65, 6.15], target: [0.25, 0.85, 1.55] }
 };
 
+function lerpAngle(current: number, target: number, alpha: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * alpha;
+}
+
 export class SceneManager {
   private container: HTMLElement;
   private scene: THREE.Scene;
@@ -50,34 +72,41 @@ export class SceneManager {
 
   private cameraGoalPos: THREE.Vector3 | null = null;
   private cameraGoalTarget: THREE.Vector3 | null = null;
-  private lastAutoFocusKey: string | null = null;
+  private targetFov = 46;
+  private povMode: CameraPovMode = '3rd';
+  private lastFocusKey: string | null = null;
   private lastPhase: PhaseId | null = null;
   public autoFocusEnabled = true;
 
   private pulsingObjects: Array<{ mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial; baseHex: number }> = [];
   private activeRole: RoleId = 'A';
+  private beaconFlareTimer = 0;
+  private activeTargetWorld = new THREE.Vector3(0, 0.8, 0);
   private clock = new THREE.Clock();
   private rafId = 0;
 
   private onInteract: (data: InteractiveUserData) => void;
   private onHoverText: (text: string | null) => void;
+  private onBeaconUpdate?: (info: BeaconScreenInfo) => void;
 
   constructor(
     container: HTMLElement,
     onInteract: (data: InteractiveUserData) => void,
-    onHoverText: (text: string | null) => void
+    onHoverText: (text: string | null) => void,
+    onBeaconUpdate?: (info: BeaconScreenInfo) => void
   ) {
     this.container = container;
     this.onInteract = onInteract;
     this.onHoverText = onHoverText;
+    this.onBeaconUpdate = onBeaconUpdate;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x1b2230);
-    this.scene.fog = new THREE.Fog(0x1b2230, 14, 26);
+    this.scene.fog = new THREE.Fog(0x1b2230, 15, 28);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.1, 45);
+    this.camera = new THREE.PerspectiveCamera(46, w / h, 0.08, 45);
     this.camera.position.set(...CAMERA_PRESETS.overview.pos);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -93,10 +122,7 @@ export class SceneManager {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.target.set(...CAMERA_PRESETS.overview.target);
-    this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 12.5;
-    this.controls.maxPolarAngle = Math.PI * 0.47;
-    this.controls.minPolarAngle = 0.2;
+    this.applyControlsConstraintsForMode('3rd');
 
     // Si el jugador mueve manualmente la cámara, cancelamos el deslizamiento automático en curso
     this.controls.addEventListener('start', () => {
@@ -108,6 +134,31 @@ export class SceneManager {
 
     this.bindEvents();
     this.animate();
+  }
+
+  private applyControlsConstraintsForMode(mode: CameraPovMode): void {
+    if (mode === '1st') {
+      this.controls.minDistance = 0.05;
+      this.controls.maxDistance = 0.85;
+      this.controls.minPolarAngle = 0.25;
+      this.controls.maxPolarAngle = Math.PI * 0.82;
+      this.controls.enablePan = false;
+      this.targetFov = 58;
+    } else if (mode === '3rd') {
+      this.controls.minDistance = 1.1;
+      this.controls.maxDistance = 10.5;
+      this.controls.minPolarAngle = 0.18;
+      this.controls.maxPolarAngle = Math.PI * 0.48;
+      this.controls.enablePan = true;
+      this.targetFov = 48;
+    } else {
+      this.controls.minDistance = 2.0;
+      this.controls.maxDistance = 13.0;
+      this.controls.minPolarAngle = 0.18;
+      this.controls.maxPolarAngle = Math.PI * 0.47;
+      this.controls.enablePan = true;
+      this.targetFov = 46;
+    }
   }
 
   private bindEvents(): void {
@@ -137,7 +188,7 @@ export class SceneManager {
     dom.addEventListener('pointerup', (e) => {
       const dx = e.clientX - this.pointerDownPos.x;
       const dy = e.clientY - this.pointerDownPos.y;
-      if (Math.hypot(dx, dy) > 7) return; // Fue arrastre de OrbitControls, no clic
+      if (Math.hypot(dx, dy) > 7) return; // Arrastre de cámara, no clic
       this.updatePointer(e);
       const hit = this.pickInteractive();
       if (hit) {
@@ -164,23 +215,73 @@ export class SceneManager {
 
   private pickInteractive(): InteractiveUserData | null {
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.room.interactiveMeshes, false);
-    if (hits.length === 0) return null;
-    return hits[0].object.userData as InteractiveUserData;
+    // 1. Prioridad absoluta: cajas, cubículos, tapetes y bandejas de mesa
+    const primaryHits = this.raycaster.intersectObjects(this.room.interactiveMeshes, false);
+    if (primaryHits.length > 0) {
+      return primaryHits[0].object.userData as InteractiveUserData;
+    }
+    // 2. Respaldo: avatares visibles y tableros de mesas para nunca tragar un clic silenciosamente
+    const visibleFallbacks = this.room.fallbackHitMeshes.filter((obj) => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    });
+    const fallbackHits = this.raycaster.intersectObjects(visibleFallbacks, false);
+    if (fallbackHits.length > 0) {
+      return fallbackHits[0].object.userData as InteractiveUserData;
+    }
+    return null;
   }
 
   private describeInteractive(data: InteractiveUserData): string {
     switch (data.interactiveType) {
       case 'RED_SOURCE':
-        return `Caja del piso (${data.id.replace('CAJA_PISO_', '#')}) — Clic para interactuar`;
+        return `${data.id.replace('CAJA_PISO_', 'Caja #')}`;
       case 'YELLOW_BOX':
-        return `Caja Amarilla Central: ${data.id === 'RARAS' ? '! RARAS' : data.id}`;
+        return `Caja ${data.id === 'RARAS' ? '! RARAS' : data.id}`;
       case 'CUBICLE':
-        return `Cubículo de estante blanco: ${data.id}`;
+        return `Cubículo ${data.id}`;
       case 'DESK_TURNO_PAD':
-        return `Pila ${TURNOS[data.turno!].shortLabel} en ${data.deskId} — Clic para separar por Turno`;
+        return `${TURNOS[data.turno!].shortLabel} · ${data.deskId?.replace('_', ' ')}`;
       case 'DESK_MONTH_RACK':
-        return `Bandeja de Meses en ${data.deskId} — Clic: Meses, Post-it DUP o Cartulina`;
+        return `Bandeja de mesa · ${data.deskId?.replace('_', ' ')}`;
+      case 'AVATAR':
+        return data.roleId ? `${ROLES[data.roleId].name} (Rol ${data.roleId})` : 'Integrante';
+      case 'DESK_SURFACE':
+        return `${data.deskId?.replace('_', ' ')}`;
+    }
+  }
+
+  public getPovMode(): CameraPovMode {
+    return this.povMode;
+  }
+
+  public setPovMode(mode: CameraPovMode, engine: ArchiveGameEngine): void {
+    this.povMode = mode;
+    this.applyControlsConstraintsForMode(mode);
+    this.updateAvatarVisibility();
+    this.lastFocusKey = null;
+    this.applyPovFocus(engine, true);
+  }
+
+  public recenterOnObjective(engine: ArchiveGameEngine): void {
+    this.lastFocusKey = null;
+    this.applyPovFocus(engine, true);
+    this.triggerBeaconFlare();
+  }
+
+  public triggerBeaconFlare(): void {
+    this.beaconFlareTimer = 1.6;
+  }
+
+  private updateAvatarVisibility(): void {
+    for (const r of ['A', 'B', 'C'] as RoleId[]) {
+      const av = this.room.avatars[r];
+      const hideInFirstPerson = this.povMode === '1st' && r === this.activeRole;
+      av.group.visible = !hideInFirstPerson;
     }
   }
 
@@ -229,7 +330,7 @@ export class SceneManager {
     }
   }
 
-  /** Proyecta el centro 3D de un objeto interactivo a coordenadas de pantalla (solo lectura, útil para pruebas 3D) */
+  /** Proyecta el centro 3D de un objeto interactivo a coordenadas de pantalla */
   public getProjectedScreenPoint(targetId: string): { x: number; y: number; inView: boolean } | null {
     const obj = this.room.interactiveMeshes.find((m) => (m.userData as InteractiveUserData)?.id === targetId);
     if (!obj) return null;
@@ -240,8 +341,34 @@ export class SceneManager {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const x = rect.left + ((ndc.x + 1) * 0.5) * rect.width;
     const y = rect.top + ((-ndc.y + 1) * 0.5) * rect.height;
-    const inView = ndc.z >= -1 && ndc.z <= 1 && ndc.x >= -0.98 && ndc.x <= 0.98 && ndc.y >= -0.98 && ndc.y <= 0.98;
+    const inView = ndc.z >= -1 && ndc.z <= 1 && ndc.x >= -0.96 && ndc.x <= 0.96 && ndc.y >= -0.96 && ndc.y <= 0.96;
     return { x, y, inView };
+  }
+
+  public getBeaconScreenInfo(): BeaconScreenInfo {
+    const beacon = this.room.beacon;
+    if (!beacon.group.visible) {
+      return { visible: false, inView: true, x: 0, y: 0, angleRad: 0, colorHex: beacon.colorHex };
+    }
+    this.camera.updateMatrixWorld(true);
+    const pt = beacon.worldPos.clone();
+    pt.y += beacon.orientation === 'TOP' ? 0.35 : 0;
+    const ndc = pt.project(this.camera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const behind = ndc.z > 1;
+    let nx = behind ? -ndc.x : ndc.x;
+    let ny = behind ? -ndc.y : ndc.y;
+    const inView = !behind && nx >= -0.92 && nx <= 0.92 && ny >= -0.88 && ny <= 0.88;
+    const angleRad = Math.atan2(-ny, nx);
+    // Clamp a los bordes de pantalla si está fuera de vista
+    if (!inView) {
+      const mag = Math.max(Math.abs(nx), Math.abs(ny), 0.001);
+      nx = (nx / mag) * 0.88;
+      ny = (ny / mag) * 0.78;
+    }
+    const x = rect.left + ((nx + 1) * 0.5) * rect.width;
+    const y = rect.top + ((-ny + 1) * 0.5) * rect.height;
+    return { visible: true, inView, x, y, angleRad, colorHex: beacon.colorHex };
   }
 
   /** Verifica si el raycaster en un punto de pantalla impacta realmente un objeto interactivo */
@@ -261,7 +388,15 @@ export class SceneManager {
     return this.room.desks[deskId].postItMesh.visible;
   }
 
+  public isBeaconVisible(): boolean {
+    return this.room.beacon.group.visible;
+  }
+
   public snapCameraToGoal(): void {
+    if (Math.abs(this.camera.fov - this.targetFov) > 0.1) {
+      this.camera.fov = this.targetFov;
+      this.camera.updateProjectionMatrix();
+    }
     if (this.cameraGoalPos && this.cameraGoalTarget) {
       this.camera.position.copy(this.cameraGoalPos);
       this.controls.target.copy(this.cameraGoalTarget);
@@ -278,13 +413,7 @@ export class SceneManager {
     this.cameraGoalTarget = new THREE.Vector3(...cfg.target);
   }
 
-  public focusOnWorldPoint(target: THREE.Vector3, offset: THREE.Vector3): void {
-    this.cameraGoalTarget = target.clone();
-    this.cameraGoalPos = target.clone().add(offset);
-  }
-
   public triggerEvents(events: GameAnimationEvent[]): void {
-    // Al pegar un Post-it Rojo despejar de inmediato cualquier paquete en vuelo sobre las mesas
     if (events.some((ev) => ev.kind === 'POST_IT')) {
       this.clearAnimations();
       return;
@@ -298,7 +427,6 @@ export class SceneManager {
         ev.kind === 'DISTRIBUTE_MESAS'
       ) {
         const deskKey = extractDeskKey(ev.toId) ?? extractDeskKey(ev.fromId);
-        // Evitar acumular paquetes en ráfaga sobre el mismo escritorio activo
         if (deskKey) {
           for (let i = this.flyingPackets.length - 1; i >= 0; i--) {
             if (this.flyingPackets[i].deskKey === deskKey) {
@@ -340,11 +468,13 @@ export class SceneManager {
     }
   }
 
-  /** Sincroniza todos los elementos 3D (estantes, cajas, mesas, avatares, carteles) con el estado del motor */
+  /** Sincroniza escena 3D, marcador permanente, avatares y cámara POV */
   public syncFromEngine(engine: ArchiveGameEngine, allowAutoFocus = false, forceFocus = false): void {
     const state = engine.getState();
     const progress = engine.getProgress();
     const sign = engine.getSignboard();
+    const objective = engine.getCurrentObjective();
+
     if (this.lastPhase !== null && this.lastPhase !== state.phase) {
       this.clearAnimations();
     }
@@ -352,22 +482,21 @@ export class SceneManager {
     this.activeRole = state.activeRole;
     this.pulsingObjects = [];
     this.onHoverText(null);
+    this.updateAvatarVisibility();
 
-    // 1. Carteles 3D de zonas del Semáforo
-    this.room.zoneBanners.red.visible = state.semaforoTagged.ROJO && progress.red > 0;
-    this.room.zoneBanners.yellow.visible =
-      state.semaforoTagged.AMARILLO &&
-      (state.phase === 'PASO_0_SEMAFORO' || state.phase === 'PASO_1A_MAP');
-    this.room.zoneBanners.green.visible = state.semaforoTagged.VERDE;
+    // 1. Mantener carteles gigantes de zona ocultos para una sala 3D limpia y sin saturación de texto
+    this.room.zoneBanners.red.visible = false;
+    this.room.zoneBanners.yellow.visible = false;
+    this.room.zoneBanners.green.visible = false;
 
-    // 2. Pizarra 3D en vivo sobre la pared
+    // 2. Pizarra diegética en la pared derecha (detalle natural del cuarto)
     const roleInfo = ROLES[state.activeRole];
     drawWhiteboardCanvas(
       this.room.whiteboard.canvas,
       sign.phaseCode,
-      `Turno: ${roleInfo.name} (Rol ${state.activeRole})`,
-      sign.cycleBadgeText,
-      `Rojo: ${progress.red} | Amarillo: ${progress.yellowCentral + progress.yellowDesks} | Verde: ${progress.greenSealed} | !Raras: ${progress.rarasPending + progress.rarasSealed}`
+      `Turno: ${roleInfo.name} (${state.activeRole})`,
+      objective.cycleShort,
+      `R:${progress.red} | A:${progress.yellowCentral + progress.yellowDesks} | V:${progress.greenSealed} | !:${progress.rarasPending + progress.rarasSealed}`
     );
     this.room.whiteboard.texture.needsUpdate = true;
 
@@ -393,34 +522,35 @@ export class SceneManager {
       );
       visual.tapeMat.emissive.setHex(0x000000);
 
-      const shouldPulse =
+      if (
         (state.phase === 'PASO_0_SEMAFORO' && !state.semaforoTagged.ROJO) ||
-        (state.phase === 'PASO_1A_MAP' &&
-          state.mapHand.kind === 'NONE' &&
-          (sourceId === recSourceId || count > 0));
-
-      if (shouldPulse && (sourceId === recSourceId || state.phase === 'PASO_0_SEMAFORO')) {
+        (state.phase === 'PASO_1A_MAP' && state.mapHand.kind === 'NONE' && sourceId === recSourceId)
+      ) {
         this.pulsingObjects.push({ mat: visual.tapeMat, baseHex: 0xef4444 });
       }
 
-      const shortName = sourceId.replace('CAJA_PISO_', 'Caja #');
-      drawLabelOnCanvas(
-        visual.badgeCanvas,
-        count === 0 ? `${shortName} · VACÍA` : `${isTaggedRed ? '🔴 ' : ''}${shortName}`,
-        count === 0 ? 'Sin hojas pendientes' : `${count} hojas sin auditar`,
-        count === 0 ? 'rgba(51,65,85,0.82)' : isTaggedRed ? 'rgba(185,28,28,0.92)' : 'rgba(30,41,59,0.88)',
-        sourceId === recSourceId ? '#fde047' : count === 0 ? '#94a3b8' : '#fca5a5',
-        '#ffffff'
-      );
-      visual.badgeTex.needsUpdate = true;
+      // Ocultar etiquetas en cajas vacías para despejar la sala
+      visual.badgeSprite.visible = count > 0;
+      if (count > 0) {
+        const shortName = sourceId.replace('CAJA_PISO_', 'Caja #');
+        drawLabelOnCanvas(
+          visual.badgeCanvas,
+          shortName,
+          `${count}h`,
+          isTaggedRed ? 'rgba(185,28,28,0.92)' : 'rgba(30,41,59,0.88)',
+          sourceId === recSourceId ? '#fde047' : '#fca5a5',
+          '#ffffff'
+        );
+        visual.badgeTex.needsUpdate = true;
+      }
     }
 
     // 4. 8 Cajas Amarillas Centrales
-    const highlightYellow =
-      (state.phase === 'PASO_0_SEMAFORO' &&
-        state.semaforoTagged.ROJO &&
-        !state.semaforoTagged.AMARILLO) ||
-      (state.phase === 'PASO_1A_MAP' && state.mapHand.kind !== 'NONE');
+    const highlightYellowZone =
+      state.phase === 'PASO_0_SEMAFORO' &&
+      state.semaforoTagged.ROJO &&
+      !state.semaforoTagged.AMARILLO;
+    const isMapDropping = state.phase === 'PASO_1A_MAP' && state.mapHand.kind !== 'NONE';
 
     for (const key of YELLOW_BOX_KEYS) {
       const visual = this.room.yellowBoxes[key];
@@ -432,8 +562,9 @@ export class SceneManager {
         visual.paperMesh.position.y = 0.36 + fill * 0.11;
       }
 
-      visual.highlightMat.opacity = highlightYellow ? 0.72 : 0.16;
-      if (highlightYellow) {
+      const isTargetYellow = isMapDropping && objective.target3DId === key;
+      visual.highlightMat.opacity = highlightYellowZone || isTargetYellow ? 0.78 : 0.14;
+      if (highlightYellowZone || isTargetYellow) {
         this.pulsingObjects.push({
           mat: visual.highlightMat,
           baseHex: key === 'RARAS' ? 0xf97316 : 0xfacc15
@@ -444,9 +575,9 @@ export class SceneManager {
       drawLabelOnCanvas(
         visual.badgeCanvas,
         title,
-        `${count} hoja${count === 1 ? '' : 's'}`,
-        key === 'RARAS' ? 'rgba(154, 52, 18, 0.94)' : 'rgba(133, 77, 14, 0.94)',
-        highlightYellow ? '#fef08a' : '#eab308',
+        count > 0 ? `${count}h` : '',
+        key === 'RARAS' ? 'rgba(154, 52, 18, 0.94)' : 'rgba(133, 77, 14, 0.92)',
+        isTargetYellow ? '#fef08a' : '#eab308',
         '#ffffff'
       );
       visual.badgeTex.needsUpdate = true;
@@ -478,7 +609,6 @@ export class SceneManager {
       const redCount = redSrc?.sheetIds.length ?? 0;
       const sealedCount = cub.sealedSheetIds.length;
 
-      // Color de marco según semáforo
       visual.frameMat.emissive.setHex(0x000000);
       if (cub.zone === 'RED') {
         visual.frameMat.color.setHex(0xef4444);
@@ -490,7 +620,6 @@ export class SceneManager {
         visual.frameMat.color.setHex(0xcbd5e1);
       }
 
-      // Papel visible dentro del cubículo (ya sea Rojo inicial o Verde sellado o ! RARAS)
       const count = redCount > 0 ? redCount : sealedCount;
       visual.paperMesh.visible = count > 0;
       if (count > 0) {
@@ -498,16 +627,13 @@ export class SceneManager {
         visual.paperMesh.scale.set(widthFill, 1, 1);
       }
 
-      // Separador de cartulina de color visible solo en cubículos Verdes sellados
       visual.dividerMesh.visible = sealedCount > 0 && cub.zone === 'GREEN';
       if (cub.cardstockColor) {
         visual.dividerMat.color.set(cub.cardstockColor);
       }
 
-      // Post-it rojo visible en cubículos sellados con duplicado marcado
       visual.postItMesh.visible = cub.hasDuplicatePostIt;
 
-      // Resaltado interactivo
       const isTimsortCandidate =
         state.phase === 'PASO_1A_MAP' &&
         redCount > 0 &&
@@ -536,7 +662,6 @@ export class SceneManager {
         this.pulsingObjects.push({ mat: visual.frameMat, baseHex: 0xef4444 });
       }
 
-      // Mostrar etiqueta flotante en cubículos relevantes (no saturar los 48 vacíos)
       const showTag =
         redCount > 0 ||
         sealedCount > 0 ||
@@ -549,8 +674,8 @@ export class SceneManager {
           const isTim = Boolean(redSrc?.timsortMajorityYear && !redSrc.timsortUsed);
           drawLabelOnCanvas(
             visual.tagCanvas,
-            isTim ? `⚡ ${code} TIMSORT` : `🔴 ${code}`,
-            `${redCount} hojas${isTim ? ` (${redSrc?.timsortMajorityYear})` : ''}`,
+            isTim ? `⚡ ${code}` : code,
+            `${redCount}h${isTim ? ` · ${redSrc?.timsortMajorityYear}` : ''}`,
             isTim ? 'rgba(8, 145, 178, 0.94)' : 'rgba(185, 28, 28, 0.92)',
             isTim ? '#67e8f9' : '#fca5a5',
             '#ffffff'
@@ -559,7 +684,7 @@ export class SceneManager {
           drawLabelOnCanvas(
             visual.tagCanvas,
             `⬇ ${code}`,
-            code === RARAS_REVIEW_CUBICLE ? 'Clic: Guardar ! RARAS' : 'Clic: Sellar aquí',
+            code === RARAS_REVIEW_CUBICLE ? '! RARAS' : 'Sellar aquí',
             'rgba(21, 128, 61, 0.96)',
             '#fef08a',
             '#ffffff'
@@ -567,8 +692,8 @@ export class SceneManager {
         } else if (sealedCount > 0 && cub.zone === 'GREEN') {
           drawLabelOnCanvas(
             visual.tagCanvas,
-            `🟢 ${code}`,
-            `${sealedCount}h · T${cub.assignedTurno ?? ''}${cub.hasDuplicatePostIt ? ' 📌DUP' : ''}`,
+            code,
+            `${sealedCount}h · T${cub.assignedTurno ?? ''}${cub.hasDuplicatePostIt ? ' 📌' : ''}`,
             'rgba(20, 83, 45, 0.92)',
             cub.cardstockColor ?? '#4ade80',
             '#ffffff'
@@ -577,7 +702,7 @@ export class SceneManager {
           drawLabelOnCanvas(
             visual.tagCanvas,
             `${code} · ! RARAS`,
-            sealedCount > 0 ? `${sealedCount} separadas` : 'Bandeja Revisión',
+            sealedCount > 0 ? `${sealedCount}h` : 'Revisión',
             'rgba(146, 64, 14, 0.92)',
             '#fbbf24',
             '#ffffff'
@@ -587,7 +712,7 @@ export class SceneManager {
       }
     }
 
-    // 6. 3 Mesas de Trabajo Independientes (MESA_A, MESA_B, MESA_C)
+    // 6. 3 Mesas de Trabajo Independientes
     for (const deskId of ['MESA_A', 'MESA_B', 'MESA_C'] as DeskId[]) {
       const desk = state.desks[deskId];
       const visual = this.room.desks[deskId];
@@ -596,7 +721,6 @@ export class SceneManager {
       const isDeskActiveTurn =
         state.phase === 'PASO_1B_REDUCE' && state.activeRole === desk.ownerRole;
 
-      // Reset emisivos
       visual.monthRackMat.emissive.setHex(0x000000);
       for (const t of TURNO_ORDER) {
         visual.turnoPads[t].padMat.emissive.setHex(0x000000);
@@ -636,7 +760,6 @@ export class SceneManager {
           }
         }
 
-        // Mostrar Post-it rojo sobre la pila DESPUÉS de que el jugador lo pegó (no antes!)
         const activeSealSheets =
           desk.microStep === 'MICRO_3_SELLAR' && desk.activeTurnoForSeal
             ? engine.getDeskSheets(deskId, activeYear, 'DESK_MONTH', desk.activeTurnoForSeal)
@@ -660,38 +783,90 @@ export class SceneManager {
 
       let sub = `${desk.years[0]}–${desk.years[desk.years.length - 1]}`;
       if (state.phase === 'PASO_1B_REDUCE') {
-        if (desk.microStep === 'DONE') {
-          sub = '✅ AÑOS COMPLETADOS';
-        } else {
-          const stepNum =
-            desk.microStep === 'MICRO_1_TURNO'
-              ? '1/3 Turno'
-              : desk.microStep === 'MICRO_2_MES'
-                ? '2/3 Mes'
-                : '3/3 Sellar';
-          sub = `Año ${activeYear} · Micro ${stepNum}`;
-        }
+        sub = desk.microStep === 'DONE' ? '✓ Listo' : `${activeYear}`;
       } else if (state.phase === 'PASO_FINAL_RARAS' || state.phase === 'COMPLETADO') {
-        sub = '✅ Trabajo de mesa terminado';
+        sub = '✓ Listo';
       }
 
       drawLabelOnCanvas(
         visual.badgeCanvas,
         `${owner.deskId.replace('_', ' ')} · ${owner.shortName}`,
         sub,
-        isDeskActiveTurn ? owner.colorHex : 'rgba(15, 23, 42, 0.88)',
+        isDeskActiveTurn ? owner.colorHex : 'rgba(15, 23, 42, 0.84)',
         isDeskActiveTurn ? '#fef08a' : owner.colorHex,
         '#ffffff'
       );
       visual.badgeTex.needsUpdate = true;
     }
 
-    // 7. Posicionar los 3 Avatares según fase y turno
+    // 7. Marcador permanente 3D en el objetivo exacto del turno
+    this.updateObjectiveBeacon(engine);
+
+    // 8. Posicionar los 3 Avatares según fase y turno
     this.updateAvatarTargets(engine);
 
-    // 8. Auto-foco suave de cámara opcional (solo cuando cambia el contexto del paso, para no pelear con OrbitControls)
+    // 9. Actualizar encuadre POV suave (3ª, 1ª o 4ª persona)
     if (allowAutoFocus && this.autoFocusEnabled) {
-      this.applyAutoFocus(engine, targetSealCubicle, forceFocus);
+      this.applyPovFocus(engine, forceFocus);
+    }
+  }
+
+  private updateObjectiveBeacon(engine: ArchiveGameEngine): void {
+    const objective = engine.getCurrentObjective();
+    const state = engine.getState();
+    const beacon = this.room.beacon;
+
+    if (!objective.target3DId) {
+      beacon.group.visible = false;
+      return;
+    }
+
+    const pos = this.room.getAnchorPosition(objective.target3DId);
+    let orientation: BeaconOrientation = 'TOP';
+    const cub = state.cubicles[objective.target3DId];
+    if (cub) {
+      orientation = cub.wall === 'LEFT' ? 'LEFT_WALL' : 'BACK_WALL';
+    }
+
+    beacon.worldPos.copy(pos);
+    beacon.orientation = orientation;
+    beacon.colorHex = objective.beaconColorHex;
+    this.activeTargetWorld.copy(pos);
+
+    const color = new THREE.Color(objective.beaconColorHex);
+    beacon.arrowMat.color.copy(color);
+    beacon.arrowMat.emissive.copy(color);
+    beacon.ringMat.color.copy(color);
+    beacon.beamMat.color.copy(color);
+
+    beacon.group.visible = true;
+    beacon.group.position.copy(pos);
+
+    if (orientation === 'TOP') {
+      beacon.ringMesh.rotation.set(-Math.PI / 2, 0, 0);
+      beacon.ringMesh.position.set(0, 0.04, 0);
+      beacon.ringMesh.scale.setScalar(1);
+      beacon.beamMesh.visible = true;
+      beacon.arrowGroup.rotation.set(0, 0, 0);
+      beacon.arrowGroup.position.set(0, 0.42, 0);
+    } else if (orientation === 'BACK_WALL') {
+      beacon.group.position.z += 0.14;
+      beacon.ringMesh.rotation.set(0, 0, 0);
+      beacon.ringMesh.position.set(0, 0, 0.02);
+      beacon.ringMesh.scale.setScalar(0.72);
+      beacon.beamMesh.visible = false;
+      // Flecha horizontal apuntando directo hacia el cubículo en la pared del fondo (-Z)
+      beacon.arrowGroup.rotation.set(-Math.PI / 2, 0, 0);
+      beacon.arrowGroup.position.set(0, 0, 0.24);
+    } else {
+      beacon.group.position.x += 0.14;
+      beacon.ringMesh.rotation.set(0, Math.PI / 2, 0);
+      beacon.ringMesh.position.set(0.02, 0, 0);
+      beacon.ringMesh.scale.setScalar(0.72);
+      beacon.beamMesh.visible = false;
+      // Flecha horizontal apuntando directo hacia el cubículo en pared izquierda (-X)
+      beacon.arrowGroup.rotation.set(0, 0, -Math.PI / 2);
+      beacon.arrowGroup.position.set(0.24, 0, 0);
     }
   }
 
@@ -713,7 +888,6 @@ export class SceneManager {
     const state = engine.getState();
 
     if (state.phase === 'PASO_0_SEMAFORO') {
-      // Pasillos despejados sin atravesar ni pisar ninguna caja
       this.setAvatarTarget('A', -3.2, 0, -1.55);
       this.setAvatarTarget('B', -0.45, 0, 1.48);
       this.setAvatarTarget('C', 2.25, 0, -1.55);
@@ -725,7 +899,6 @@ export class SceneManager {
       for (const r of ['A', 'B', 'C'] as RoleId[]) {
         const recId = engine.getRecommendedRedSourceId(r);
         if (r === state.activeRole && state.mapHand.kind !== 'NONE') {
-          // Colocar al trabajador en su carril sur frente a las cajas amarillas sin estorbar al compañero
           this.setAvatarTarget(
             r,
             r === 'A' ? -2.98 : r === 'B' ? -0.45 : 2.25,
@@ -734,7 +907,6 @@ export class SceneManager {
           );
         } else if (recId) {
           const anchor = this.room.getAnchorPosition(recId);
-          // Mantener en pasillo limpio z = -1.55 (entre cajas del piso y cajas amarillas) con separación lateral por rol
           this.setAvatarTarget(
             r,
             THREE.MathUtils.clamp(anchor.x + lateralOffset[r], -3.75, 3.25),
@@ -762,69 +934,173 @@ export class SceneManager {
       return;
     }
 
-    // COMPLETADO: despejar la vista panorámica frente a todos los estantes Verdes (E1..E8)
-    this.setAvatarTarget('A', 1.45, 0, 1.65);
-    this.setAvatarTarget('B', 2.25, 0, 1.65);
-    this.setAvatarTarget('C', 3.05, 0, 1.65);
+    this.setAvatarTarget('A', 2.4, 0, 1.65);
+    this.setAvatarTarget('B', 3.05, 0, 1.65);
+    this.setAvatarTarget('C', 3.7, 0, 1.65);
   }
 
-  private applyAutoFocus(
-    engine: ArchiveGameEngine,
-    targetSealCubicle: string | null,
-    forceFocus = false
-  ): void {
+  private clampCameraInsideRoom(pos: THREE.Vector3): THREE.Vector3 {
+    pos.x = THREE.MathUtils.clamp(pos.x, -4.45, 4.45);
+    pos.z = THREE.MathUtils.clamp(pos.z, -3.25, 4.85);
+    pos.y = THREE.MathUtils.clamp(pos.y, 1.15, 4.8);
+    // Evitar que la cámara quede detrás de los estantes de pared fondo o izquierda
+    if (pos.x < 0.9 && pos.z < -3.35) pos.z = -3.35;
+    if (pos.z < -0.7 && pos.x < -4.15) pos.x = -4.15;
+    return pos;
+  }
+
+  private applyPovFocus(engine: ArchiveGameEngine, forceFocus = false): void {
     const state = engine.getState();
-    let focusKey = state.phase as string;
+    const objective = engine.getCurrentObjective();
+    const focusKey = `${this.povMode}_${objective.stepKey}`;
 
-    if (state.phase === 'PASO_1A_MAP') {
-      focusKey = state.mapHand.kind !== 'NONE' ? 'MAP_DEPOSIT' : 'MAP_PICK';
-    } else if (state.phase === 'PASO_1B_REDUCE') {
-      focusKey = targetSealCubicle ? `SEAL_${targetSealCubicle}` : `REDUCE_${DESK_BY_ROLE[state.activeRole]}`;
-    }
-
-    if (!forceFocus && focusKey === this.lastAutoFocusKey) {
+    if (!forceFocus && focusKey === this.lastFocusKey) {
       return;
     }
-    this.lastAutoFocusKey = focusKey;
+    this.lastFocusKey = focusKey;
 
-    if (state.phase === 'PASO_0_SEMAFORO') {
-      this.setCameraPreset('overview');
-      return;
-    }
-
-    if (state.phase === 'PASO_1A_MAP') {
-      if (state.mapHand.kind !== 'NONE') {
-        this.setCameraPreset('central');
+    if (state.phase === 'COMPLETADO') {
+      if (this.povMode === '4th') {
+        this.setCameraPreset('shelves');
       } else {
         this.setCameraPreset('overview');
       }
       return;
     }
 
-    if (state.phase === 'PASO_1B_REDUCE') {
-      if (targetSealCubicle && this.room.cubicles[targetSealCubicle]) {
-        const cubPos = this.room.cubicles[targetSealCubicle].worldCenter;
-        const isLeft = state.cubicles[targetSealCubicle].wall === 'LEFT';
-        const offset = isLeft ? new THREE.Vector3(3.6, 0.9, 1.45) : new THREE.Vector3(0.35, 0.75, 4.1);
-        this.focusOnWorldPoint(cubPos, offset);
+    // 4ª PERSONA: Vista general panorámica del cuarto
+    if (this.povMode === '4th') {
+      this.setCameraPreset('overview');
+      return;
+    }
+
+    const activeAv = this.room.avatars[state.activeRole];
+    const avPos = activeAv.targetPos.clone();
+    const targetWorld = objective.target3DId
+      ? this.room.getAnchorPosition(objective.target3DId)
+      : new THREE.Vector3(0, 0.8, 0);
+
+    // En REDUCE trabajando en mesa (no sellando cubículo)
+    const activePrompt = engine.getCurrentReducePrompt();
+    const isWorkingAtDesk =
+      state.phase === 'PASO_1B_REDUCE' &&
+      !(activePrompt?.microStep === 'MICRO_3_SELLAR' && activePrompt.duplicatePair.length === 0 && activePrompt.cardstockAdded);
+
+    if (this.povMode === '1st') {
+      // 1ª PERSONA: Ojos del personaje activo mirando directo hacia la tarea / marcador
+      const eye = new THREE.Vector3(avPos.x, 1.62, avPos.z);
+      let lookTarget = targetWorld.clone();
+
+      if (isWorkingAtDesk) {
+        const deskId = DESK_BY_ROLE[state.activeRole];
+        const desk = this.room.desks[deskId];
+        lookTarget = desk.worldCenter.clone();
+        lookTarget.y -= 0.05;
+        // Posicionar vista ergonómica justo frente a la mesa para abarcar los 4 tapetes y la bandeja
+        if (deskId === 'MESA_C') {
+          eye.set(desk.worldCenter.x - 1.15, 1.58, desk.worldCenter.z + 0.15);
+        } else {
+          eye.set(desk.worldCenter.x, 1.62, desk.worldCenter.z + 1.15);
+        }
+      } else if (state.phase === 'PASO_0_SEMAFORO' && !state.semaforoTagged.ROJO) {
+        eye.set(-3.15, 1.62, -1.25);
+        lookTarget.set(-2.35, 0.42, -2.55);
+      } else if (state.phase === 'PASO_0_SEMAFORO' && !state.semaforoTagged.AMARILLO) {
+        eye.set(-0.45, 1.65, 1.72);
+        lookTarget.set(-0.45, 0.36, -0.15);
+      } else if (state.phase === 'PASO_0_SEMAFORO') {
+        eye.set(1.6, 1.62, -1.0);
+        lookTarget.set(-1.82, 1.6, -3.8);
+      } else if (state.phase === 'PASO_1A_MAP' && state.mapHand.kind !== 'NONE') {
+        eye.set(avPos.x, 1.68, avPos.z + 0.35);
+        lookTarget.lerp(new THREE.Vector3(-0.45, 0.36, -0.05), 0.35);
+      } else if (state.phase === 'PASO_1B_REDUCE' || state.phase === 'PASO_FINAL_RARAS') {
+        // Mirando hacia el cubículo Verde o ! RARAS desde el pasillo despejado
+        const cub = objective.target3DId ? state.cubicles[objective.target3DId] : null;
+        if (cub?.wall === 'LEFT') {
+          eye.set(-2.65, 1.62, targetWorld.z + 0.45);
+        } else {
+          eye.set(THREE.MathUtils.clamp(targetWorld.x, -3.5, 2.5), 1.62, -1.35);
+        }
+      }
+
+      const lookDir = lookTarget.clone().sub(eye);
+      if (lookDir.lengthSq() < 0.01) lookDir.set(0, -0.2, -1);
+      lookDir.normalize();
+      this.cameraGoalPos = this.clampCameraInsideRoom(eye);
+      this.cameraGoalTarget = this.cameraGoalPos.clone().addScaledVector(lookDir, 0.45);
+      return;
+    }
+
+    // 3ª PERSONA (Predeterminada — cómoda sobre el hombro del personaje activo mirando a su objetivo)
+    if (isWorkingAtDesk) {
+      const deskId = DESK_BY_ROLE[state.activeRole];
+      const desk = this.room.desks[deskId];
+      const offset =
+        deskId === 'MESA_C'
+          ? new THREE.Vector3(-2.45, 2.05, 0.55)
+          : new THREE.Vector3(0.32, 2.15, 2.42);
+      this.cameraGoalTarget = desk.worldCenter.clone();
+      this.cameraGoalPos = this.clampCameraInsideRoom(desk.worldCenter.clone().add(offset));
+      return;
+    }
+
+    if (
+      (state.phase === 'PASO_1B_REDUCE' || state.phase === 'PASO_FINAL_RARAS') &&
+      objective.target3DId &&
+      state.cubicles[objective.target3DId]
+    ) {
+      const cub = state.cubicles[objective.target3DId];
+      const offset =
+        cub.wall === 'LEFT'
+          ? new THREE.Vector3(3.45, 0.85, 1.45)
+          : new THREE.Vector3(0.35, 0.72, 3.85);
+      this.cameraGoalTarget = targetWorld.clone();
+      this.cameraGoalPos = this.clampCameraInsideRoom(targetWorld.clone().add(offset));
+      return;
+    }
+
+    if (state.phase === 'PASO_0_SEMAFORO') {
+      if (!state.semaforoTagged.ROJO) {
+        // Sobre el hombro derecho de Orlando mirando hacia Caja #1 y estantes sin tapar la caja
+        this.cameraGoalPos = new THREE.Vector3(-1.75, 2.55, 1.35);
+        this.cameraGoalTarget = new THREE.Vector3(-2.6, 0.55, -2.55);
+      } else if (!state.semaforoTagged.AMARILLO) {
+        // Sobre el hombro de Felix mirando hacia las 8 cajas Amarillas
+        this.cameraGoalPos = new THREE.Vector3(0.15, 3.25, 3.85);
+        this.cameraGoalTarget = new THREE.Vector3(-0.45, 0.35, -0.2);
       } else {
-        const desk = this.room.desks[DESK_BY_ROLE[state.activeRole]];
-        const offset =
-          desk.deskId === 'MESA_C'
-            ? new THREE.Vector3(-2.55, 2.15, 0.55)
-            : new THREE.Vector3(0.35, 2.2, 2.45);
-        this.focusOnWorldPoint(desk.worldCenter, offset);
+        // Sobre el hombro de José mirando hacia los cubículos vacíos Verdes
+        this.cameraGoalPos = new THREE.Vector3(2.45, 2.75, 1.55);
+        this.cameraGoalTarget = new THREE.Vector3(-1.82, 1.45, -3.75);
       }
       return;
     }
 
-    if (state.phase === 'PASO_FINAL_RARAS') {
-      const cubPos = this.room.cubicles[RARAS_REVIEW_CUBICLE].worldCenter;
-      this.focusOnWorldPoint(cubPos, new THREE.Vector3(3.6, 0.9, 1.55));
+    // PASO 1A MAP en 3ª persona
+    if (state.mapHand.kind !== 'NONE') {
+      // Sosteniendo hoja / Timsort -> encuadre cómodo sobre las 8 cajas Amarillas desde el trabajador activo
+      const lateral = state.activeRole === 'A' ? -1.4 : state.activeRole === 'C' ? 1.55 : 0.15;
+      this.cameraGoalPos = this.clampCameraInsideRoom(new THREE.Vector3(lateral, 3.45, 3.65));
+      this.cameraGoalTarget = targetWorld.clone().lerp(new THREE.Vector3(-0.45, 0.35, -0.1), 0.45);
       return;
     }
 
-    this.setCameraPreset('overview');
+    // Elegir fuente Roja en MAP: sobre el hombro del trabajador activo mirando hacia su fuente Roja / estante
+    const flatDir = new THREE.Vector3(targetWorld.x - avPos.x, 0, targetWorld.z - avPos.z);
+    if (flatDir.lengthSq() < 0.04) flatDir.set(0, 0, -1);
+    flatDir.normalize();
+    const right = new THREE.Vector3(-flatDir.z, 0, flatDir.x);
+
+    const camPos = avPos
+      .clone()
+      .addScaledVector(flatDir, -2.35)
+      .addScaledVector(right, 0.55);
+    camPos.y = 2.55;
+
+    const lookAt = targetWorld.clone().lerp(new THREE.Vector3(avPos.x, 1.0, avPos.z), 0.22);
+    this.cameraGoalPos = this.clampCameraInsideRoom(camPos);
+    this.cameraGoalTarget = lookAt;
   }
 
   private animate = (): void => {
@@ -832,29 +1108,39 @@ export class SceneManager {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.getElapsedTime();
 
-    // 1. Suavizado de cámara hacia presets / auto-foco
+    // 1. Suavizado de FOV y cámara hacia presets / POV activo
+    if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, this.targetFov, 1 - Math.exp(-dt * 6));
+      this.camera.updateProjectionMatrix();
+    }
+
     if (this.cameraGoalPos && this.cameraGoalTarget) {
-      const alpha = 1 - Math.exp(-dt * 4.5);
+      const alpha = 1 - Math.exp(-dt * 4.8);
       this.camera.position.lerp(this.cameraGoalPos, alpha);
       this.controls.target.lerp(this.cameraGoalTarget, alpha);
       if (
-        this.camera.position.distanceTo(this.cameraGoalPos) < 0.04 &&
-        this.controls.target.distanceTo(this.cameraGoalTarget) < 0.04
+        this.camera.position.distanceTo(this.cameraGoalPos) < 0.035 &&
+        this.controls.target.distanceTo(this.cameraGoalTarget) < 0.035
       ) {
         this.cameraGoalPos = null;
         this.cameraGoalTarget = null;
       }
     }
 
-    // 2. Movimiento suave de avatares siguiendo waypoints de pasillo y pulso de anillo activo
+    // 2. Movimiento suave de avatares siguiendo waypoints + giro hacia objetivo
     for (const r of ['A', 'B', 'C'] as RoleId[]) {
       const av = this.room.avatars[r];
+      let moveDx = 0;
+      let moveDz = 0;
+
       if (av.waypoints.length > 0) {
         const wp = av.waypoints[0];
         const dx = wp.x - av.group.position.x;
         const dz = wp.z - av.group.position.z;
         const dist = Math.hypot(dx, dz);
         const step = 5.4 * dt;
+        moveDx = dx;
+        moveDz = dz;
         if (dist <= step + 0.05) {
           av.group.position.x = wp.x;
           av.group.position.z = wp.z;
@@ -864,29 +1150,73 @@ export class SceneManager {
           av.group.position.z += (dz / dist) * step;
         }
       } else {
+        const prevX = av.group.position.x;
+        const prevZ = av.group.position.z;
         const alpha = 1 - Math.exp(-dt * 5.5);
-        av.group.position.x = THREE.MathUtils.lerp(av.group.position.x, av.targetPos.x, alpha);
-        av.group.position.z = THREE.MathUtils.lerp(av.group.position.z, av.targetPos.z, alpha);
+        av.group.position.x = THREE.MathUtils.lerp(prevX, av.targetPos.x, alpha);
+        av.group.position.z = THREE.MathUtils.lerp(prevZ, av.targetPos.z, alpha);
+        moveDx = av.group.position.x - prevX;
+        moveDz = av.group.position.z - prevZ;
       }
+
+      // Orientación natural del avatar (hacia donde camina o hacia su objetivo activo)
+      let desiredYaw = av.bodyGroup.rotation.y;
+      if (Math.hypot(moveDx, moveDz) > 0.008) {
+        desiredYaw = Math.atan2(moveDx, moveDz);
+      } else if (r === this.activeRole) {
+        const lookDx = this.activeTargetWorld.x - av.group.position.x;
+        const lookDz = this.activeTargetWorld.z - av.group.position.z;
+        if (Math.hypot(lookDx, lookDz) > 0.1) {
+          desiredYaw = Math.atan2(lookDx, lookDz);
+        }
+      }
+      av.bodyGroup.rotation.y = lerpAngle(av.bodyGroup.rotation.y, desiredYaw, 1 - Math.exp(-dt * 8));
+
       const isAct = r === this.activeRole;
       const pulse = isAct ? 1 + Math.sin(elapsed * 5.5) * 0.14 : 0.82;
       av.haloMesh.scale.set(pulse, pulse, 1);
-      av.haloMat.opacity = isAct ? 0.92 : 0.22;
-      av.group.position.y = isAct ? Math.abs(Math.sin(elapsed * 4.2)) * 0.045 : 0;
+      av.haloMat.opacity = isAct ? 0.92 : 0.2;
+      av.group.position.y = isAct ? Math.abs(Math.sin(elapsed * 4.2)) * 0.04 : 0;
     }
 
-    // 3. Pulso de objetivos resaltados
+    // 3. Animación del marcador permanente 3D de objetivo
+    if (this.room.beacon.group.visible) {
+      const b = this.room.beacon;
+      if (this.beaconFlareTimer > 0) {
+        this.beaconFlareTimer = Math.max(0, this.beaconFlareTimer - dt);
+      }
+      const flare = this.beaconFlareTimer > 0 ? 1 + Math.sin(elapsed * 16) * 0.25 : 1;
+      const bob = Math.sin(elapsed * 4.5) * 0.085;
+      const ringPulse = (1 + Math.sin(elapsed * 4.5) * 0.14) * flare;
+
+      if (b.orientation === 'TOP') {
+        b.arrowGroup.position.set(0, 0.44 + bob, 0);
+        b.arrowGroup.rotation.y = elapsed * 2.2;
+      } else if (b.orientation === 'BACK_WALL') {
+        b.arrowGroup.position.set(0, 0, 0.25 + bob * 0.7);
+      } else {
+        b.arrowGroup.position.set(0.25 + bob * 0.7, 0, 0);
+      }
+      b.arrowGroup.scale.setScalar(flare);
+      b.arrowMat.emissiveIntensity = 0.65 + 0.35 * Math.sin(elapsed * 5.5) + (this.beaconFlareTimer > 0 ? 0.5 : 0);
+      const baseRingScale = b.orientation === 'TOP' ? 1 : 0.72;
+      b.ringMesh.scale.setScalar(baseRingScale * ringPulse);
+      b.ringMat.opacity = 0.6 + 0.35 * Math.sin(elapsed * 5.5);
+      b.beamMat.opacity = 0.12 + 0.08 * Math.sin(elapsed * 4.5) + (this.beaconFlareTimer > 0 ? 0.1 : 0);
+    }
+
+    // 4. Pulso de objetivos resaltados
     const glow = 0.45 + 0.45 * Math.sin(elapsed * 5.5);
     for (const item of this.pulsingObjects) {
       if (item.mat instanceof THREE.MeshStandardMaterial) {
         item.mat.emissive.setHex(item.baseHex);
-        item.mat.emissiveIntensity = glow * 0.85;
+        item.mat.emissiveIntensity = glow * 0.82;
       } else {
         item.mat.opacity = 0.35 + glow * 0.5;
       }
     }
 
-    // 4. Animaciones de paquetes/hojas volando en arco parabólico
+    // 5. Animaciones de paquetes/hojas volando en arco parabólico
     for (let i = this.flyingPackets.length - 1; i >= 0; i--) {
       const p = this.flyingPackets[i];
       p.progress += dt / p.duration;
@@ -903,6 +1233,11 @@ export class SceneManager {
 
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+
+    // 6. Informar posición en pantalla del marcador (para flecha de borde si el jugador mira hacia otro lado)
+    if (this.onBeaconUpdate) {
+      this.onBeaconUpdate(this.getBeaconScreenInfo());
+    }
   };
 
   public dispose(): void {

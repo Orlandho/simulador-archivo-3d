@@ -180,6 +180,26 @@ export interface SignboardState {
   microStepTitle: string | null;
 }
 
+export interface ObjectiveGuide {
+  /** Última acción realizada (null al inicio de la partida para no mostrarla) */
+  doneShort: string | null;
+  /** Tarea concreta actual en 1 línea corta */
+  nowShort: string;
+  /** Siguiente tarea breve */
+  nextShort: string;
+  /** Etiqueta compacta de ciclo (repite / avanza / completado) */
+  cycleShort: string;
+  cycleRepeats: boolean;
+  /** ID del objeto 3D interactivo donde colocar el marcador permanente */
+  target3DId: string | null;
+  /** Color principal del marcador 3D */
+  beaconColorHex: string;
+  /** Clave data-hint-key del botón que se ilumina tras 3 s de inactividad */
+  hintButtonKey: string | null;
+  /** Identificador único del paso/sub-paso actual (reinicia el reloj de 3 s al cambiar) */
+  stepKey: string;
+}
+
 export interface ProgressStats {
   total: number;
   validTotal: number;
@@ -217,6 +237,7 @@ export interface GameState {
   desks: Record<DeskId, DeskState>;
   mapHand: MapHandState;
   lastRoleSource: Partial<Record<RoleId, string>>;
+  lastActionSummary: string | null;
   rarasReviewIds: string[];
   log: ActivityEntry[];
   stats: {

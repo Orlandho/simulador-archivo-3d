@@ -419,4 +419,59 @@ describe('ArchiveGameEngine — Flujo completo paralelo A -> B -> C', () => {
       assertConservation(engine);
     }
   });
+
+  it('getCurrentObjective guía paso a paso (doneShort=null al inicio, target3DId y hintButtonKey exactos en cada fase)', () => {
+    const engine = new ArchiveGameEngine(202611);
+
+    // Al iniciar: doneShort debe ser null (aún no se hizo nada)
+    const obj0 = engine.getCurrentObjective();
+    expect(obj0.doneShort).toBeNull();
+    expect(obj0.target3DId).toBe('CAJA_PISO_1');
+    expect(obj0.hintButtonKey).toBe('semaforo-ROJO');
+
+    // Tras marcar ROJO: doneShort muestra lo que hizo Orlando y apunta a AMARILLO
+    expect(engine.tagSemaforoZone('ROJO').ok).toBe(true);
+    const obj1 = engine.getCurrentObjective();
+    expect(obj1.doneShort).toContain('Orlando');
+    expect(obj1.target3DId).toBe('2021');
+    expect(obj1.hintButtonKey).toBe('semaforo-AMARILLO');
+
+    expect(engine.tagSemaforoZone('AMARILLO').ok).toBe(true);
+    const obj2 = engine.getCurrentObjective();
+    expect(obj2.doneShort).toContain('Felix');
+    expect(obj2.target3DId).toBe('E3-F2');
+    expect(obj2.hintButtonKey).toBe('semaforo-VERDE');
+
+    // Pasar a MAP
+    expect(engine.tagSemaforoZone('VERDE').ok).toBe(true);
+    const objMapPick = engine.getCurrentObjective();
+    expect(objMapPick.doneShort).toContain('José');
+    expect(objMapPick.target3DId).toBeTruthy();
+    expect(objMapPick.hintButtonKey).toMatch(/^red-/);
+
+    // Tomar hoja -> objetivo apunta a caja Amarilla exacta
+    expect(engine.pickFromRedSource('CAJA_PISO_1').ok).toBe(true);
+    const objMapDrop = engine.getCurrentObjective();
+    expect(objMapDrop.target3DId).toMatch(/^(202[0-6]|RARAS)$/);
+    expect(objMapDrop.hintButtonKey).toBe(`yellow-${objMapDrop.target3DId}`);
+
+    // Completar MAP -> REDUCE Micro 1 (Turno) -> apunta al tapete T1 de Mesa A
+    expect(engine.completeCurrentPhase().ok).toBe(true);
+    const objRedM1 = engine.getCurrentObjective();
+    expect(objRedM1.target3DId).toBe('MESA_A_T1');
+    expect(objRedM1.hintButtonKey).toBe('turno-1');
+
+    // Completar REDUCE -> Cierre ! RARAS -> apunta a E8-F1
+    expect(engine.completeCurrentPhase().ok).toBe(true);
+    const objRaras = engine.getCurrentObjective();
+    expect(objRaras.target3DId).toBe(RARAS_REVIEW_CUBICLE);
+    expect(objRaras.hintButtonKey).toBe('seal-raras');
+
+    // Completar -> target3DId null y doneShort lleno
+    expect(engine.sealRarasForReview().ok).toBe(true);
+    const objDone = engine.getCurrentObjective();
+    expect(objDone.target3DId).toBeNull();
+    expect(objDone.hintButtonKey).toBeNull();
+    expect(objDone.doneShort).toContain('José');
+  });
 });
