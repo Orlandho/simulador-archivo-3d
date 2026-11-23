@@ -3,28 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Simulador 3D · Ordenamiento de Archivo (A → B → C)</title>
+    <title>Simulador 3D · Ordenamiento de Archivo</title>
   </head>
   <body>
     <div id="app">
       <!-- Lienzo 3D a pantalla completa -->
       <div id="viewport-3d" aria-label="Escenario 3D del cuarto de archivo"></div>
 
-      <!-- FLECHA DE BORDE CUANDO EL MARCADOR 3D QUEDA FUERA DE CÁMARA -->
+      <!-- INDICADOR DE BORDE CUANDO EL MARCADOR 3D QUEDA FUERA DE CÁMARA -->
       <button id="offscreen-beacon" class="offscreen-beacon hidden" title="Centrar cámara en el objetivo">
-        <span class="offscreen-arrow">➤</span>
-        <span class="offscreen-label">Objetivo</span>
+        <span class="offscreen-arrow" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+        </span>
+        <span class="offscreen-label">Ir al objetivo</span>
       </button>
 
-      <!-- ESQUINA SUPERIOR IZQUIERDA: ROL ACTIVO + PROGRESO COMPACTO -->
-      <section id="hud-top-left" class="glass-pill">
+      <!-- ESQUINA SUPERIOR IZQUIERDA: INTEGRANTE EN TURNO Y PROGRESO -->
+      <section id="hud-top-left" class="surface-panel">
         <div class="tl-role-row">
           <span id="tl-role-dot" class="role-dot"></span>
           <span id="tl-role-name" class="tl-role-name">Orlando Dorival</span>
           <div id="tl-turn-dots" class="tl-turn-dots" aria-label="Rotación A B C"></div>
         </div>
         <div class="tl-progress-row">
-          <span id="tl-phase-tag" class="tl-phase-tag">Paso 0</span>
+          <span id="tl-phase-tag" class="tl-phase-tag">Paso 0 · Semáforo</span>
           <span id="tl-count-text" class="tl-count-text">0 / 100</span>
           <div class="tl-bar-track" id="tl-bar-track" aria-label="Progreso de hojas">
             <div id="prog-green" class="prog-seg prog-green"></div>
@@ -35,96 +37,198 @@
         </div>
       </section>
 
-      <!-- ESQUINA SUPERIOR DERECHA: CONTROLES + TARJETA COMPACTA (ANTES / AHORA / DESPUÉS) -->
+      <!-- ESQUINA SUPERIOR DERECHA: CONTROLES Y TARJETA DE TAREA (ANTES / AHORA / DESPUÉS) -->
       <aside id="hud-top-right">
         <div class="tr-toolbar">
-          <button id="btn-guide" class="mini-icon-btn" title="Ver vista general de todo el flujo">📖 Guía</button>
-          <button id="btn-mute" class="mini-icon-btn" title="Sonido">🔊</button>
-          <button id="btn-reset" class="mini-icon-btn" title="Reiniciar simulación">🔄</button>
+          <button id="btn-guide" class="tool-btn" title="Ver vista general del procedimiento">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <span>Guía</span>
+          </button>
+          <button id="btn-settings" class="tool-btn" title="Ajustes de gráficos, cámara y ayuda">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Ajustes</span>
+          </button>
+          <button id="btn-mute" class="tool-btn icon-only" title="Activar o silenciar sonido" aria-label="Sonido">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
+          <button id="btn-reset" class="tool-btn icon-only" title="Reiniciar simulación" aria-label="Reiniciar">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
         </div>
 
-        <section id="mission-card" class="glass-card" aria-live="polite">
-          <div id="mission-done-row" class="mission-row done hidden">
-            <span class="m-tag">✓ Antes</span>
-            <span id="mission-done-text" class="m-text"></span>
-          </div>
-          <div class="mission-row now">
-            <span class="m-tag">▶ Ahora</span>
-            <span id="mission-now-text" class="m-text"></span>
-          </div>
-          <div class="mission-row next">
-            <span class="m-tag">→ Después</span>
-            <span id="mission-next-text" class="m-text"></span>
-          </div>
-          <div class="mission-footer">
-            <span id="mission-cycle-pill" class="cycle-pill repeats">🔄 Ciclo A → B → C</span>
+        <section id="mission-card" class="surface-panel" aria-live="polite">
+          <div class="mission-header">
+            <span id="mission-cycle-pill" class="cycle-pill repeats">Paso 0 · A → B → C</span>
             <span id="mission-micro-tag" class="micro-tag hidden"></span>
+          </div>
+
+          <div id="mission-done-row" class="mission-done hidden">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+            <span id="mission-done-text"></span>
+          </div>
+
+          <div id="mission-now-box" class="mission-now-box">
+            <span class="mission-kicker">Ahora</span>
+            <p id="mission-now-text" class="mission-now-text"></p>
+          </div>
+
+          <div class="mission-next-row">
+            <span class="mission-next-label">Después</span>
+            <span id="mission-next-text" class="mission-next-text"></span>
           </div>
         </section>
 
-        <!-- FICHA CONTEXTUAL MÍNIMA (SOLO cuando tienes hoja en mano, Timsort o Duplicado) -->
-        <section id="context-slip" class="glass-card hidden"></section>
+        <!-- FICHA CONTEXTUAL (solo aparece con hoja en mano, bloque Timsort o posible duplicado) -->
+        <section id="context-slip" class="surface-panel hidden"></section>
       </aside>
 
-      <!-- AVISO BREVE DE REGLAS O GUÍA -->
+      <!-- AVISO DE REGLA O CONFIRMACIÓN -->
       <div id="toast-banner" class="toast-banner hidden" role="status" aria-live="polite"></div>
 
-      <!-- ETIQUETA FLOTANTE SUTIL AL PASAR EL CURSOR POR UN OBJETO 3D -->
+      <!-- ETIQUETA SUTIL AL PASAR EL CURSOR POR UN OBJETO 3D -->
       <div id="hover-chip" class="hover-chip hidden"></div>
 
-      <!-- BARRA INFERIOR COMPACTA: POV (3ª/1ª/4ª) · ACCIONES DEL TURNO · PASO RÁPIDO -->
+      <!-- BARRA INFERIOR: CÁMARA · ACCIONES DEL TURNO · AVANCE RÁPIDO -->
       <footer id="bottom-dock">
-        <div id="pov-dock" class="glass-pill pov-dock" role="group" aria-label="Cámara POV">
+        <div id="pov-dock" class="surface-panel pov-dock" role="group" aria-label="Cámara">
           <button class="pov-btn active" data-pov="3rd" title="Tercera persona (tecla 3)">3ª POV</button>
           <button class="pov-btn" data-pov="1st" title="Primera persona (tecla 1)">1ª POV</button>
-          <button class="pov-btn" data-pov="4th" title="Vista general del cuarto (tecla 4)">4ª Sala</button>
+          <button class="pov-btn" data-pov="4th" title="Vista general de la sala (tecla 4)">4ª Sala</button>
         </div>
 
-        <div id="action-dock" class="glass-pill action-dock"></div>
+        <div id="action-dock" class="surface-panel action-dock"></div>
 
-        <div id="speed-dock" class="glass-pill speed-dock">
-          <button id="btn-fast-round" class="speed-btn" title="Avanza 1 ronda (A → B → C), deteniéndose en duplicados">
-            ⚡ +1 Ronda
+        <div id="speed-dock" class="surface-panel speed-dock">
+          <button id="btn-fast-round" class="speed-btn" title="Avanza 1 ronda (A → B → C), pausando en duplicados">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            <span>+1 Ronda</span>
           </button>
           <button id="btn-fast-phase" class="speed-btn speed-btn-alt" title="Completa la fase actual">
-            ⏩ Fase
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 19 22 12 13 5 13 19"/><polygon points="2 19 11 12 2 5 2 19"/></svg>
+            <span>Fase</span>
           </button>
         </div>
       </footer>
 
-      <!-- MODAL GUÍA GENERAL DEL FLUJO FÍSICO (VISTA COMPLETA OPCIONAL) -->
-      <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-        <div class="modal-card glass-card">
+      <!-- MODAL AJUSTES (GRÁFICOS, CÁMARA, AYUDA Y SONIDO) -->
+      <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-card surface-panel settings-card">
           <div class="modal-header">
-            <h2>📖 Guía General · Ordenamiento Físico en Paralelo (3 Personas)</h2>
-            <button id="btn-close-guide" class="mini-icon-btn">✕ Cerrar</button>
+            <div>
+              <h2 id="settings-title">Ajustes</h2>
+              <p class="modal-subtitle">Los cambios gráficos se aplican al instante sin reiniciar la partida.</p>
+            </div>
+            <button id="btn-close-settings" class="tool-btn">Cerrar</button>
+          </div>
+
+          <div class="settings-body">
+            <div class="setting-group">
+              <div class="setting-group-head">
+                <h3>Calidad gráfica</h3>
+                <span id="settings-quality-badge" class="setting-active-pill">Estándar</span>
+              </div>
+              <div class="quality-grid" role="radiogroup" aria-label="Calidad gráfica">
+                <button type="button" class="quality-option" data-quality="low">
+                  <span class="quality-name">Ahorro</span>
+                  <span class="quality-desc">Sin sombras dinámicas, escala 1×. Ideal para portátiles sencillos o batería.</span>
+                </button>
+                <button type="button" class="quality-option active" data-quality="standard">
+                  <span class="quality-name">Estándar</span>
+                  <span class="quality-desc">Por defecto. Sombras suaves y texturas PBR ligeras para GPU integrada.</span>
+                </button>
+                <button type="button" class="quality-option" data-quality="high">
+                  <span class="quality-name">Alta</span>
+                  <span class="quality-desc">Reflejos de sala PBR, sombras en 2K, rebote solar cálido y rayos de ventana.</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="setting-info">
+                <h3>Cámara al iniciar</h3>
+                <p>Perspectiva predeterminada al abrir o reiniciar el simulador.</p>
+              </div>
+              <div class="segmented-control" role="group" aria-label="Cámara al iniciar">
+                <button type="button" class="seg-btn active" data-default-pov="3rd">3ª POV</button>
+                <button type="button" class="seg-btn" data-default-pov="1st">1ª POV</button>
+                <button type="button" class="seg-btn" data-default-pov="4th">4ª Sala</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="setting-info">
+                <h3>Resaltado de ayuda</h3>
+                <p>Tiempo antes de destacar el botón sugerido si no realizas una acción.</p>
+              </div>
+              <div class="segmented-control" role="group" aria-label="Resaltado de ayuda">
+                <button type="button" class="seg-btn active" data-idle-ms="3000">3 s</button>
+                <button type="button" class="seg-btn" data-idle-ms="5000">5 s</button>
+                <button type="button" class="seg-btn" data-idle-ms="0">No</button>
+              </div>
+            </div>
+
+            <div class="settings-row">
+              <div class="setting-info">
+                <h3>Efectos de sonido</h3>
+                <p>Confirmaciones suaves al clasificar folios, activar Timsort o detectar alertas.</p>
+              </div>
+              <button type="button" id="settings-mute-toggle" class="tool-btn">Activado</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODAL GUÍA GENERAL DEL PROCEDIMIENTO -->
+      <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+        <div class="modal-card surface-panel">
+          <div class="modal-header">
+            <div>
+              <h2 id="guide-title">Guía del procedimiento en paralelo</h2>
+              <p class="modal-subtitle">Resumen de las tres etapas para ordenar el cuarto físico entre 3 personas.</p>
+            </div>
+            <button id="btn-close-guide" class="tool-btn">Cerrar</button>
           </div>
           <div class="modal-body guide-grid">
             <div class="guide-box">
-              <h3>🚦 Paso 0 · Semáforo de Zonas</h3>
+              <div class="guide-step-head">
+                <span class="step-num">0</span>
+                <h3>Semáforo de zonas</h3>
+              </div>
               <ul>
-                <li><strong>🔴 Rojo:</strong> Cajas abiertas del suelo y estantes con papel sin auditar.</li>
-                <li><strong>🟡 Amarillo:</strong> 8 cajas centrales (<code>2020–2026</code> + <code>! RARAS</code>) y 3 mesas.</li>
-                <li><strong>🟢 Verde:</strong> Cubículos vacíos (zona limpia). <strong>Prohibido</strong> meter papel Rojo directo a Verde.</li>
+                <li><span class="swatch red"></span><strong>Rojo:</strong> cajas del suelo y estantes con folios sin auditar.</li>
+                <li><span class="swatch yellow"></span><strong>Amarillo:</strong> 8 cajas centrales (<code>2020–2026</code> + <code>! RARAS</code>) y 3 mesas.</li>
+                <li><span class="swatch green"></span><strong>Verde:</strong> cubículos vacíos limpios. Nunca se lleva papel rojo directo a verde.</li>
               </ul>
             </div>
+
             <div class="guide-box">
-              <h3>📦 Paso 1A · Fase MAP (Solo Año)</h3>
+              <div class="guide-step-head">
+                <span class="step-num">1A</span>
+                <h3>Fase MAP (solo año)</h3>
+              </div>
               <ul>
-                <li>Los 3 vacían <strong>fuentes Rojas distintas en paralelo</strong> (<code>A → B → C</code>).</li>
-                <li>Lee <strong>solo el Año</strong> y deja en las 8 cajas Amarillas (sin fecha / ilegible / <code>&lt;2020</code> van a <code>! RARAS</code>).</li>
-                <li><strong>⚡ Atajo Timsort:</strong> Si un cubículo está casi todo del mismo año, saca los 1–2 colados y mueve el bloque entero sin barajar.</li>
+                <li>Los tres trabajan en paralelo sobre <strong>fuentes rojas distintas</strong> (<code>A → B → C</code>).</li>
+                <li>Se mira <strong>solo el año</strong> y se deja en las 8 cajas amarillas. Sin fecha, ilegibles o <code>&lt;2020</code> van a <code>! RARAS</code>.</li>
+                <li><strong>Atajo Timsort:</strong> si un cubículo ya es casi todo del mismo año, se sacan los 1–2 colados y se mueve el bloque entero sin barajar.</li>
               </ul>
             </div>
+
             <div class="guide-box">
-              <h3>🪑 Paso 1B · Fase REDUCE (3 Mesas · 3 Micro-pasadas)</h3>
+              <div class="guide-step-head">
+                <span class="step-num">1B</span>
+                <h3>Fase REDUCE (3 mesas · 3 micro-pasadas)</h3>
+              </div>
               <ul>
                 <li><strong>Orlando Dorival (A):</strong> <code>2020–2021</code> · <strong>Felix Ugarte (B):</strong> <code>2022–2023</code> · <strong>José Sócola (C · Líder):</strong> <code>2024–2026</code> (2026 hasta Nov).</li>
-                <li><strong>1/3</strong> Separar por <strong>Turno</strong> (4 colores) → <strong>2/3</strong> por <strong>Mes</strong> → <strong>3/3</strong> <strong>Post-it Rojo "POSIBLE DUP."</strong> (nunca botar ni fusionar) + <strong>Cartulina</strong> + <strong>Cubículo Verde</strong>.</li>
+                <li><strong>1/3</strong> separar por <strong>turno</strong> (4 colores) → <strong>2/3</strong> por <strong>mes</strong> → <strong>3/3</strong> marcar duplicados con <strong>post-it rojo "POSIBLE DUP."</strong> (sin botar ni fusionar), añadir <strong>cartulina</strong> y sellar en cubículo verde.</li>
               </ul>
             </div>
+
             <div class="guide-box">
-              <h3>🎮 Controles y Ayudas del Juego</h3>
+              <div class="guide-step-head">
+                <span class="step-num">4</span>
+                <h3>Turnos, cámara y ayuda</h3>
+              </div>
               <div class="turno-legend">
                 <span class="t-chip t1">T1 · Amarilla (F1)</span>
                 <span class="t-chip t2">T2 · Azul (F2)</span>
@@ -132,24 +236,27 @@
                 <span class="t-chip t4">T4 · Rosada (F4)</span>
               </div>
               <p class="guide-note">
-                <strong>Cámara:</strong> cambia entre <strong>3ª POV</strong>, <strong>1ª POV</strong> y <strong>4ª Sala</strong> (teclas <code>3</code>, <code>1</code>, <code>4</code>). El <strong>marcador 3D brillante</strong> siempre señala dónde interactuar y, tras <strong>3 segundos</strong>, se ilumina el botón de ayuda abajo.
+                Cambia de vista con <code>3</code> (3ª POV), <code>1</code> (1ª POV) o <code>4</code> (4ª Sala). El marcador 3D señala siempre el lugar activo; si necesitas mejorar o ahorrar gráficos, abre <strong>Ajustes</strong>.
               </p>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- MODAL DE VICTORIA -->
-      <div id="victory-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-        <div class="modal-card glass-card victory-card">
+      <!-- MODAL DE CIERRE / RESUMEN FINAL -->
+      <div id="victory-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+        <div class="modal-card surface-panel victory-card">
           <div class="modal-header">
-            <h2>🏆 ¡Cuarto de Archivo 100 % Ordenado!</h2>
-            <button id="btn-close-victory" class="mini-icon-btn">✕</button>
+            <div>
+              <h2 id="victory-title">Cuarto de archivo ordenado</h2>
+              <p class="modal-subtitle">Resumen de la jornada completada por el equipo.</p>
+            </div>
+            <button id="btn-close-victory" class="tool-btn">Cerrar</button>
           </div>
           <div id="victory-body" class="modal-body"></div>
           <div class="victory-actions">
-            <button id="btn-victory-explore" class="primary-btn secondary-style">🔍 Ver estantes Verdes en 3D</button>
-            <button id="btn-victory-restart" class="primary-btn">🔄 Nueva partida</button>
+            <button id="btn-victory-explore" class="primary-btn secondary-style">Ver estantes verdes en 3D</button>
+            <button id="btn-victory-restart" class="primary-btn">Nueva partida</button>
           </div>
         </div>
       </div>

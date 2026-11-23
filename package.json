@@ -1,6 +1,6 @@
 {
   "name": "simulador-archivo-3d",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Simulador 3D por turnos (A -> B -> C) para aprender el ordenamiento fisico paralelo del cuarto de archivo",
   "author": "Orlando Dorival",

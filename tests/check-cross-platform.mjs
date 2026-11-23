@@ -72,8 +72,8 @@ const requiredSnippets = [
   ['setWindowOpenHandler', 'Bloqueo de ventanas emergentes externas'],
   ['will-navigate', 'Bloqueo de navegación externa'],
   ['Content-Security-Policy', 'CSP offline estricta inyectada'],
-  ["process.platform === 'darwin'", 'Soporte nativo macOS (menú y ciclo de vida)'],
-  ["app.on('activate'", 'Reapertura estándar al pulsar Dock en macOS'],
+  ["process.platform === 'darwin'", 'Soporte nativo macOS (menú nativo)'],
+  ["app.on('window-all-closed'", 'Cierre total del proceso al pulsar X (sin segundo plano)'],
   ['setAppUserModelId', 'Identificador de aplicación Windows 10/11']
 ];
 for (const [needle, label] of requiredSnippets) {

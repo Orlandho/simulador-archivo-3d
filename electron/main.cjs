@@ -171,6 +171,8 @@ function createMainWindow() {
     if (mainWindow === win) {
       mainWindow = null;
     }
+    // Garantizar cierre total sin quedar residente en segundo plano al pulsar "X"
+    app.quit();
   });
 
   win.loadFile(DIST_INDEX_PATH);
@@ -193,17 +195,9 @@ app.whenReady().then(() => {
   configureSessionSecurity();
   buildAppMenu();
   createMainWindow();
-
-  // Convención estándar de macOS: recrear ventana al hacer clic en el ícono del Dock
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
-    }
-  });
 });
 
+// Al cerrar la ventana ("X"), salir por completo en Windows 10/11 y macOS sin procesos en segundo plano
 app.on('window-all-closed', () => {
-  if (!IS_MAC) {
-    app.quit();
-  }
+  app.quit();
 });

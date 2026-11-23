@@ -1,15 +1,22 @@
 import * as THREE from 'three';
 import { ROLES, TURNO_ORDER, TURNOS, VALID_YEARS, YELLOW_BOX_KEYS } from '../game/constants';
 import type { DeskId, RoleId, TurnoId, YellowBoxKey } from '../game/types';
+import { buildHumanAvatar, type AvatarVisual } from './AvatarBuilder';
 import {
   createCardboardTexture,
   createCeramicFloorTexture,
+  createCeramicRoughnessTexture,
+  createContactShadowTexture,
+  createDarkWoodTexture,
   createLabelTexture,
   createPaperBlockTexture,
   createPostItTexture,
+  createWallPlasterTexture,
   createWindowBlindsTexture,
   drawWhiteboardCanvas
 } from './Textures';
+
+export type { AvatarVisual };
 
 export interface CubicleVisual {
   code: string;
@@ -80,18 +87,16 @@ export interface DeskVisual {
   standPoint: THREE.Vector3;
 }
 
-export interface AvatarVisual {
-  role: RoleId;
-  group: THREE.Group;
-  bodyGroup: THREE.Group;
-  nameSprite: THREE.Sprite;
-  haloMesh: THREE.Mesh;
-  haloMat: THREE.MeshBasicMaterial;
-  targetPos: THREE.Vector3;
-  waypoints: THREE.Vector3[];
-}
-
 export type BeaconOrientation = 'TOP' | 'BACK_WALL' | 'LEFT_WALL';
+
+export interface RoomLightingHandles {
+  hemiLight: THREE.HemisphereLight;
+  sunLight: THREE.DirectionalLight;
+  ceilingFill: THREE.DirectionalLight;
+  highBounceLight: THREE.PointLight;
+  sunBeams: THREE.Group;
+  floorMat: THREE.MeshStandardMaterial;
+}
 
 export interface ObjectiveBeaconVisual {
   group: THREE.Group;
@@ -113,6 +118,7 @@ export interface RoomHandles {
   desks: Record<DeskId, DeskVisual>;
   avatars: Record<RoleId, AvatarVisual>;
   beacon: ObjectiveBeaconVisual;
+  lighting: RoomLightingHandles;
   interactiveMeshes: THREE.Object3D[];
   /** Objetos de respaldo (avatares y tableros de mesas) para no tragar clics silenciosamente */
   fallbackHitMeshes: THREE.Object3D[];
@@ -178,34 +184,65 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   ceilingFill.position.set(-2.5, 6.2, 4.5);
   scene.add(ceilingFill);
 
+  // Rebote cálido extra de ventana (activado en calidad gráfica "Alta")
+  const highBounceLight = new THREE.PointLight(0xffe9c2, 0, 12, 1.6);
+  highBounceLight.position.set(2.4, 2.1, -2.9);
+  scene.add(highBounceLight);
+
   // -------------------------------------------------------------------------
-  // 2. ARQUITECTURA DEL CUARTO (Piso cerámico, paredes beige, ventana, puerta)
+  // 2. ARQUITECTURA DEL CUARTO (Piso porcelanato PBR, zócalos, paredes estuco, ventana)
   // -------------------------------------------------------------------------
   const floorTex = createCeramicFloorTexture();
+  const floorRoughTex = createCeramicRoughnessTexture();
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
-    roughness: 0.28,
-    metalness: 0.05
+    roughnessMap: floorRoughTex,
+    roughness: 0.42,
+    metalness: 0.06
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 9.2), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
 
+  const contactShadowTex = createContactShadowTexture();
+  const addContactShadow = (parent: THREE.Object3D, w: number, d: number, x = 0, z = 0) => {
+    const sh = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, d),
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65
+      })
+    );
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(x, 0.005, z);
+    parent.add(sh);
+  };
+
   const wallMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e0cf,
-    roughness: 0.9
+    map: createWallPlasterTexture(),
+    roughness: 0.92
   });
   const beamMat = new THREE.MeshStandardMaterial({
     color: 0xf4f2ec,
     roughness: 0.85
   });
+  const baseboardMat = new THREE.MeshStandardMaterial({
+    color: 0xd6d0c2,
+    roughness: 0.72
+  });
 
-  // Pared del fondo (Z = -4.3)
+  // Pared del fondo (Z = -4.3) + zócalo cerámico inferior
   const backWall = new THREE.Mesh(new THREE.BoxGeometry(10.8, 3.3, 0.16), wallMat);
   backWall.position.set(0, 1.65, -4.3);
   backWall.receiveShadow = true;
   scene.add(backWall);
+
+  const backBaseboard = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.095, 0.03), baseboardMat);
+  backBaseboard.position.set(0, 0.048, -4.2);
+  scene.add(backBaseboard);
 
   // Viga superior blanca (como en fotos 2 y 5)
   const topBeam = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.34, 0.42), beamMat);
@@ -217,6 +254,10 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   leftWallBack.position.set(-5.1, 1.65, -1.7);
   leftWallBack.receiveShadow = true;
   scene.add(leftWallBack);
+
+  const leftBaseboard = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.095, 5.15), baseboardMat);
+  leftBaseboard.position.set(-5.0, 0.048, -1.7);
+  scene.add(leftBaseboard);
 
   // Marco de puerta y silueta de escalera en pared izquierda frontal (foto 5)
   const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x5c3c28, roughness: 0.7 });
@@ -238,13 +279,17 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     scene.add(step);
   }
 
-  // Pared derecha (X = +5.1)
+  // Pared derecha (X = +5.1) + zócalo inferior
   const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.3, 9.2), wallMat);
   rightWall.position.set(5.1, 1.65, 0.2);
   rightWall.receiveShadow = true;
   scene.add(rightWall);
 
-  // Ventana amplia con rejas y persianas verticales en pared del fondo derecha (fotos 1-3)
+  const rightBaseboard = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.095, 9.0), baseboardMat);
+  rightBaseboard.position.set(5.0, 0.048, 0.2);
+  scene.add(rightBaseboard);
+
+  // Ventana amplia con rejas, marco de aluminio y persianas verticales (fotos 1-3)
   const windowTex = createWindowBlindsTexture();
   const windowMesh = new THREE.Mesh(
     new THREE.PlaneGeometry(3.65, 1.88),
@@ -253,13 +298,38 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   windowMesh.position.set(2.95, 2.02, -4.19);
   scene.add(windowMesh);
 
+  const windowSill = new THREE.Mesh(
+    new THREE.BoxGeometry(3.82, 0.06, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0x2c2927, roughness: 0.45, metalness: 0.35 })
+  );
+  windowSill.position.set(2.95, 1.06, -4.16);
+  scene.add(windowSill);
+
+  // Haces suaves de luz diurna desde la ventana (visibles en calidad gráfica "Alta")
+  const sunBeams = new THREE.Group();
+  sunBeams.visible = false;
+  const sunBeamMat = new THREE.MeshBasicMaterial({
+    color: 0xfff5d6,
+    transparent: true,
+    opacity: 0.065,
+    depthWrite: false,
+    side: THREE.DoubleSide
+  });
+  for (const bx of [1.85, 2.75, 3.65]) {
+    const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 3.1), sunBeamMat);
+    ray.position.set(bx - 0.45, 1.15, -2.75);
+    ray.rotation.set(-0.72, -0.22, 0.14);
+    sunBeams.add(ray);
+  }
+  scene.add(sunBeams);
+
   // Reflejo solar cálido sobre las losetas bajo la ventana
   const sunPatch = new THREE.Mesh(
     new THREE.PlaneGeometry(2.8, 2.2),
     new THREE.MeshBasicMaterial({
       color: 0xfff3cc,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.14,
       depthWrite: false
     })
   );
@@ -279,7 +349,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   const wbCanvas = document.createElement('canvas');
   wbCanvas.width = 768;
   wbCanvas.height = 360;
-  drawWhiteboardCanvas(wbCanvas, 'PASO 0', 'Turno: Orlando Dorival (A)', 'Ciclo: A → B → C', '100 hojas');
+  drawWhiteboardCanvas(wbCanvas, 'PASO 0', 'Turno: Orlando Dorival (A)', 'Ciclo A -> B -> C', '100 hojas');
   const wbTex = new THREE.CanvasTexture(wbCanvas);
   wbTex.colorSpace = THREE.SRGBColorSpace;
   const wbMesh = new THREE.Mesh(
@@ -293,7 +363,11 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   // -------------------------------------------------------------------------
   // 3. MUEBLE IMPRESORA + TACHO AZUL + SILLA DE OFICINA (Foto 4)
   // -------------------------------------------------------------------------
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: 0x3a2820, roughness: 0.55 });
+  const darkWoodMat = new THREE.MeshStandardMaterial({
+    map: createDarkWoodTexture(),
+    roughness: 0.52,
+    metalness: 0.04
+  });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x22262b, roughness: 0.4, metalness: 0.4 });
   const silverMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.75 });
 
@@ -355,6 +429,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   const chairBase = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.05, 5), darkMetalMat);
   chairBase.position.set(0, 0.04, 0);
   chair.add(chairBase);
+  addContactShadow(chair, 0.85, 0.85);
   scene.add(chair);
 
   // -------------------------------------------------------------------------
@@ -631,6 +706,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     g.position.set(def.pos[0], 0, def.pos[2]);
     g.rotation.y = def.rotY;
     scene.add(g);
+    addContactShadow(g, w + 0.28, d + 0.28);
 
     // 4 paredes + fondo de caja abierta
     const wallT = 0.025;
@@ -760,6 +836,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     scene.add(g);
+    addContactShadow(g, w + 0.26, d + 0.26);
 
     const boxMat =
       key === 'RARAS'
@@ -857,6 +934,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     g.position.copy(pos);
     g.rotation.y = rotY;
     scene.add(g);
+    addContactShadow(g, 2.25, 1.25);
 
     const deskW = 1.92;
     const deskH = 0.78;
@@ -1145,7 +1223,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   zoneBanners.green.visible = false;
 
   // -------------------------------------------------------------------------
-  // 9. 3 AVATARES DEL EQUIPO (ORLANDO A, FELIX B, JOSÉ C) — En pasillos despejados
+  // 9. 3 PERSONAJES HUMANOS ARTICULADOS (manos, 5 dedos, ojos, credenciales)
   // -------------------------------------------------------------------------
   const initialAvatarPos: Record<RoleId, THREE.Vector3> = {
     A: new THREE.Vector3(-3.2, 0, -1.55),
@@ -1154,105 +1232,7 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
   };
 
   for (const roleId of ['A', 'B', 'C'] as RoleId[]) {
-    const info = ROLES[roleId];
-    const g = new THREE.Group();
-    g.position.copy(initialAvatarPos[roleId]);
-    scene.add(g);
-
-    const bodyGroup = new THREE.Group();
-    g.add(bodyGroup);
-
-    const shirtMat = new THREE.MeshStandardMaterial({ color: info.colorHex, roughness: 0.55 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b894, roughness: 0.65 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1f1916, roughness: 0.8 });
-
-    // Piernas
-    for (const lx of [-0.1, 0.1]) {
-      const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.52, 6, 10), pantsMat);
-      leg.position.set(lx, 0.36, 0);
-      leg.castShadow = true;
-      bodyGroup.add(leg);
-    }
-
-    // Torso (polo/chaleco del color del rol)
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.42, 8, 12), shirtMat);
-    torso.position.set(0, 0.98, 0);
-    torso.castShadow = true;
-    bodyGroup.add(torso);
-
-    // Brazos
-    for (const ax of [-0.25, 0.25]) {
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.36, 6, 10), shirtMat);
-      arm.position.set(ax, 0.96, 0);
-      arm.rotation.z = ax < 0 ? 0.14 : -0.14;
-      bodyGroup.add(arm);
-    }
-
-    // Cabeza + cabello
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 14), skinMat);
-    head.position.set(0, 1.44, 0);
-    head.castShadow = true;
-    bodyGroup.add(head);
-
-    const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      hairMat
-    );
-    hair.position.set(0, 1.46, -0.01);
-    bodyGroup.add(hair);
-
-    // Caja clicable de respaldo sobre el avatar (orienta al jugador si hace clic en un personaje)
-    const avatarHit = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.28, 1.65, 10),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-    );
-    avatarHit.position.set(0, 0.85, 0);
-    avatarHit.userData = {
-      interactiveType: 'AVATAR',
-      id: `AVATAR_${roleId}`,
-      roleId
-    } satisfies InteractiveUserData;
-    bodyGroup.add(avatarHit);
-    fallbackHitMeshes.push(avatarHit);
-
-    // Anillo luminoso en el piso para indicar quién tiene el turno activo
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: info.colorHex,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide
-    });
-    const haloMesh = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.46, 28), haloMat);
-    haloMesh.rotation.x = -Math.PI / 2;
-    haloMesh.position.set(0, 0.018, 0);
-    g.add(haloMesh);
-
-    // Cartel compacto sobre la cabeza (sin sobrecarga de texto)
-    const nameTex = createLabelTexture(
-      `${roleId} · ${info.shortName}`,
-      '',
-      info.colorHex,
-      '#ffffff',
-      '#ffffff',
-      300,
-      82
-    );
-    const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex, transparent: true }));
-    nameSprite.position.set(0, 1.82, 0);
-    nameSprite.scale.set(0.6, 0.165, 1);
-    g.add(nameSprite);
-
-    avatars[roleId] = {
-      role: roleId,
-      group: g,
-      bodyGroup,
-      nameSprite,
-      haloMesh,
-      haloMat,
-      targetPos: initialAvatarPos[roleId].clone(),
-      waypoints: []
-    };
+    avatars[roleId] = buildHumanAvatar(roleId, initialAvatarPos[roleId], scene, fallbackHitMeshes);
   }
 
   // -------------------------------------------------------------------------
@@ -1361,6 +1341,14 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     desks,
     avatars,
     beacon,
+    lighting: {
+      hemiLight: hemi,
+      sunLight,
+      ceilingFill,
+      highBounceLight,
+      sunBeams,
+      floorMat
+    },
     interactiveMeshes,
     fallbackHitMeshes,
     zoneBanners,

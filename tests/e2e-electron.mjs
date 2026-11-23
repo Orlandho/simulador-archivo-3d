@@ -60,6 +60,7 @@ const consoleErrors = [];
 const pageErrors = [];
 
 const electronApp = await electron.launch(launchOptions);
+let closedViaWindowX = false;
 try {
   // 1. Verificar estado del proceso principal de Electron
   const mainMeta = await electronApp.evaluate(({ app }) => ({
@@ -164,7 +165,22 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(shotsDir, `electron-${tag}-02-estantes-verdes.png`) });
 
-  // 5. Verificar redimensionado compacto dentro de la ventana nativa de Electron (1024x640)
+  // 5. Verificar Ajustes (cambio en vivo de calidad gráfica Estándar -> Alta -> Estándar)
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'standard') {
+    throw new Error('Calidad gráfica inicial en Electron no es standard');
+  }
+  await page.locator('#btn-settings').click();
+  await page.waitForTimeout(150);
+  await page.locator('.quality-option[data-quality="high"]').click();
+  await page.waitForTimeout(180);
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'high') {
+    throw new Error('No aplicó calidad gráfica Alta en Electron');
+  }
+  await page.locator('.quality-option[data-quality="standard"]').click();
+  await page.locator('#btn-close-settings').click();
+  await page.waitForTimeout(150);
+
+  // 6. Verificar redimensionado compacto dentro de la ventana nativa de Electron (1024x640)
   await electronApp.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0];
     win.setContentSize(1024, 640);
@@ -186,9 +202,34 @@ try {
     );
   }
 
+  // 7. Verificar que cerrar la ventana (equivalente al botón "X") termina por completo el proceso sin quedar en segundo plano
+  const childProc = electronApp.process();
+  const exitedCleanly = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('El proceso de Electron siguió abierto en segundo plano tras cerrar la ventana ("X").'));
+    }, 6000);
+    childProc.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal });
+    });
+  });
+
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win) win.close();
+  });
+
+  const exitInfo = await exitedCleanly;
+  closedViaWindowX = true;
+  if (exitInfo.code !== 0) {
+    throw new Error(`El proceso de Electron cerró con código inesperado al pulsar "X": ${JSON.stringify(exitInfo)}`);
+  }
+
   console.log(
-    `ELECTRON_E2E_OK (${tag}): Electron ${mainMeta.electron} / Chromium ${mainMeta.chrome} en ${mainMeta.platform}-${mainMeta.arch} (packaged=${mainMeta.isPackaged}) verificado sin errores.`
+    `ELECTRON_E2E_OK (${tag}): Electron ${mainMeta.electron} / Chromium ${mainMeta.chrome} en ${mainMeta.platform}-${mainMeta.arch} (packaged=${mainMeta.isPackaged}), Ajustes gráficos y cierre total por "X" (exitCode=0) verificados sin errores.`
   );
 } finally {
-  await electronApp.close();
+  if (!closedViaWindowX) {
+    await electronApp.close().catch(() => {});
+  }
 }

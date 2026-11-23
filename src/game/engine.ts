@@ -505,14 +505,14 @@ export class ArchiveGameEngine {
       const { ROJO, AMARILLO } = this.state.semaforoTagged;
       if (!ROJO) {
         return {
-          phaseCode: 'PASO 0',
-          phaseTitle: 'Semáforo de Zonas (Sin wincha)',
-          currentStepLabel: 'Paso 0.1 · Etiquetar ZONA ROJA (Sin auditar)',
-          whatToDoNow: `Turno de ${roleInfo.name} (Rol A): Haz clic en las cajas del suelo o estantes con papel para pegar la cinta ROJA (Sin auditar).`,
-          nextStepLabel: 'Paso 0.2 · Felix (Rol B) etiqueta la ZONA AMARILLA (8 cajas centrales + 3 mesas)',
+          phaseCode: 'Paso 0',
+          phaseTitle: 'Semáforo de zonas',
+          currentStepLabel: 'Paso 0.1 · Etiquetar zona roja (sin auditar)',
+          whatToDoNow: `Turno de ${roleInfo.name} (Rol A): selecciona las cajas del suelo o los estantes con papel para marcar la zona roja.`,
+          nextStepLabel: 'Paso 0.2 · Felix (Rol B) marca la zona amarilla (8 cajas centrales y 3 mesas)',
           cycleRepeats: true,
-          cycleBadgeText: '🔄 SE REPITE EN PASO 0 (A → B → C)',
-          cycleDetail: 'Faltan 3 de 3 zonas del semáforo por etiquetar antes de mover hojas.',
+          cycleBadgeText: 'Ciclo Paso 0 (A → B → C)',
+          cycleDetail: 'Faltan 3 zonas del semáforo por marcar antes de mover folios.',
           activeRole: role,
           nextRole,
           microStepIndex: null,
@@ -521,14 +521,14 @@ export class ArchiveGameEngine {
       }
       if (!AMARILLO) {
         return {
-          phaseCode: 'PASO 0',
-          phaseTitle: 'Semáforo de Zonas (Sin wincha)',
-          currentStepLabel: 'Paso 0.2 · Etiquetar ZONA AMARILLA (En tránsito)',
-          whatToDoNow: `Turno de ${roleInfo.name} (Rol B): Haz clic en las 8 cajas centrales (2020–2026 + ! RARAS) para marcar la ZONA AMARILLA.`,
-          nextStepLabel: 'Paso 0.3 · José (Rol C) marca los cubículos vacíos como ZONA VERDE limpia inicial',
+          phaseCode: 'Paso 0',
+          phaseTitle: 'Semáforo de zonas',
+          currentStepLabel: 'Paso 0.2 · Etiquetar zona amarilla (en tránsito)',
+          whatToDoNow: `Turno de ${roleInfo.name} (Rol B): selecciona las 8 cajas centrales (2020–2026 y ! RARAS) para marcar la zona amarilla.`,
+          nextStepLabel: 'Paso 0.3 · José (Rol C) marca los cubículos vacíos como zona verde',
           cycleRepeats: true,
-          cycleBadgeText: '🔄 SE REPITE EN PASO 0 (A → B → C)',
-          cycleDetail: 'Faltan 2 zonas por etiquetar (Amarillo y Verde).',
+          cycleBadgeText: 'Ciclo Paso 0 (A → B → C)',
+          cycleDetail: 'Faltan 2 zonas por marcar (amarilla y verde).',
           activeRole: role,
           nextRole,
           microStepIndex: null,
@@ -536,14 +536,14 @@ export class ArchiveGameEngine {
         };
       }
       return {
-        phaseCode: 'PASO 0',
-        phaseTitle: 'Semáforo de Zonas (Sin wincha)',
-        currentStepLabel: 'Paso 0.3 · Sellar ZONA VERDE inicial y activar regla estricta',
-        whatToDoNow: `Turno de ${roleInfo.name} (Rol C · Líder): Haz clic en los cubículos blancos vacíos para declararlos ZONA VERDE (prohibido meter papel Rojo directo).`,
-        nextStepLabel: 'PASO 1A · Fase MAP (Clasificación gruesa por Año en 8 cajas Amarillas)',
+        phaseCode: 'Paso 0',
+        phaseTitle: 'Semáforo de zonas',
+        currentStepLabel: 'Paso 0.3 · Sellar zona verde inicial',
+        whatToDoNow: `Turno de ${roleInfo.name} (Rol C · Líder): selecciona los cubículos vacíos para declararlos zona verde limpia.`,
+        nextStepLabel: 'Paso 1A · Fase MAP (separar solo por año en 8 cajas amarillas)',
         cycleRepeats: false,
-        cycleBadgeText: '⏭️ ÚLTIMA ACCIÓN DE PASO 0 — AVANZA A FASE MAP',
-        cycleDetail: 'Al etiquetar Verde termina el Paso 0 y comienza el ciclo paralelo A → B → C de Fase MAP.',
+        cycleBadgeText: 'Última acción de Paso 0 · Avanza a MAP',
+        cycleDetail: 'Al marcar verde termina el Paso 0 y comienza el ciclo A → B → C de Fase MAP.',
         activeRole: role,
         nextRole,
         microStepIndex: null,
@@ -560,35 +560,35 @@ export class ArchiveGameEngine {
       let whatToDoNow = '';
       let nextStepLabel = '';
       let isLastAction = false;
-      let cycleBadgeText = '🔄 EL CICLO SE REPITE (A → B → C → A...)';
-      let cycleDetail = `Se repite el turno A → B → C hasta vaciar las ${redRemaining} hojas Rojas restantes.`;
+      let cycleBadgeText = 'El ciclo se repite (A → B → C)';
+      let cycleDetail = `Se rota A → B → C hasta vaciar los ${redRemaining} folios rojos restantes.`;
 
       if (hand.kind === 'NONE') {
         const recId = this.getRecommendedRedSourceId(role);
         const recSource = recId ? this.state.redSources[recId] : null;
         const timsortHint =
           recSource?.timsortMajorityYear && !recSource.timsortUsed
-            ? ' (¡Contiene bloque semi-ordenado para ATAJO TIMSORT!)'
+            ? ' (contiene bloque semiordenado para atajo Timsort)'
             : '';
-        whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): Elige una fuente ROJA libre (sugerida: ${recSource?.label ?? 'cualquiera'})${timsortHint} para extraer y mirar SOLO EL AÑO.`;
+        whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): elige una fuente roja libre (sugerida: ${recSource?.label ?? 'cualquiera'})${timsortHint} y lee solo el año.`;
         if (redRemaining <= 1) {
-          nextStepLabel = 'Depositar esta última hoja en su caja AMARILLA para avanzar a PASO 1B · Fase REDUCE';
-          cycleBadgeText = '🔄 ÚLTIMA HOJA ROJA — TOMA Y DEPOSITA PARA AVANZAR';
-          cycleDetail = 'Al tomar y depositar esta última hoja Roja se reparten los 7 años a las 3 mesas.';
+          nextStepLabel = 'Depositar este último folio en su caja amarilla para avanzar a Paso 1B · REDUCE';
+          cycleBadgeText = 'Último folio rojo · Toma y deposita';
+          cycleDetail = 'Al clasificar este último folio se reparten los 7 años entre las 3 mesas.';
         } else {
-          nextStepLabel = `Depositar por Año → Luego turno de ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}) en otra fuente ROJA`;
+          nextStepLabel = `Depositar por año y pasar el turno a ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole})`;
         }
       } else if (hand.kind === 'SINGLE_SHEET') {
         const sheet = this.state.sheets[hand.sheetId];
         const targetLabel = sheet.isRare ? '! RARAS' : String(sheet.year);
-        whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): Tienes Folio #${String(sheet.folioNumber).padStart(3, '0')} (${sheet.yearDisplay}). Lee SOLO EL AÑO y deposítalo en la caja AMARILLA "${targetLabel}". Prohibido llevar a Verde.`;
+        whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): folio #${String(sheet.folioNumber).padStart(3, '0')} (${sheet.yearDisplay}). Déjalo en la caja amarilla "${targetLabel}".`;
         isLastAction = redRemaining <= 1;
         nextStepLabel = isLastAction
-          ? 'PASO 1B · Fase REDUCE (Repartir cajas a 3 mesas independientes: 2020–21 / 2022–23 / 2024–26)'
-          : `Siguiente turno: ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}) continúa vaciando otra fuente ROJA`;
+          ? 'Paso 1B · Fase REDUCE (repartir cajas a 3 mesas independientes: 2020–21 / 2022–23 / 2024–26)'
+          : `Siguiente turno: ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}) continúa con otra fuente roja`;
         if (isLastAction) {
-          cycleBadgeText = '⏭️ ÚLTIMA ACCIÓN DE MAP — AVANZA A FASE REDUCE';
-          cycleDetail = 'Al vaciar esta última hoja Roja se distribuyen los 7 años a las 3 mesas de trabajo.';
+          cycleBadgeText = 'Última acción de MAP · Avanza a REDUCE';
+          cycleDetail = 'Al vaciar este último folio rojo se distribuyen los 7 años a las 3 mesas.';
         }
       } else {
         const nextIdx = hand.extractedIntruderIds.length;
@@ -597,31 +597,31 @@ export class ArchiveGameEngine {
         if (nextIdx < hand.intruderIds.length) {
           const intruder = this.state.sheets[hand.intruderIds[nextIdx]];
           const targetLabel = intruder.isRare ? '! RARAS' : String(intruder.year);
-          whatToDoNow = `⚡ ATAJO TIMSORT (${roleInfo.shortName}): Primero saca al colado Folio #${String(intruder.folioNumber).padStart(3, '0')} (${intruder.yearDisplay}) hacia la caja AMARILLA "${targetLabel}" (${nextIdx + 1}/${hand.intruderIds.length}).`;
+          whatToDoNow = `Atajo Timsort (${roleInfo.shortName}): saca primero el colado folio #${String(intruder.folioNumber).padStart(3, '0')} (${intruder.yearDisplay}) hacia la caja "${targetLabel}" (${nextIdx + 1}/${hand.intruderIds.length}).`;
           nextStepLabel =
             remIntrudersAfter > 0
               ? `Sigue ${roleInfo.shortName} (mismo turno Timsort): sacar colado ${nextIdx + 2}/${hand.intruderIds.length} y luego mover el bloque de ${hand.bulkSheetIds.length} hojas (${hand.majorityYear})`
-              : `Sigue ${roleInfo.shortName} (mismo turno Timsort): mover bloque entero de ${hand.bulkSheetIds.length} hojas (${hand.majorityYear}) en 1 paso`;
+              : `Sigue ${roleInfo.shortName} (mismo turno Timsort): mover bloque entero de ${hand.bulkSheetIds.length} hojas (${hand.majorityYear}) en un solo paso`;
           cycleDetail = isFinalRedBlock
-            ? `Termina este bloque Timsort con ${roleInfo.shortName} para vaciar la última fuente Roja y avanzar a REDUCE.`
-            : `Completa el bloque Timsort en el turno de ${roleInfo.shortName}; luego gira a ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}).`;
+            ? `Termina este bloque Timsort con ${roleInfo.shortName} para vaciar la última fuente roja y pasar a REDUCE.`
+            : `Completa el bloque Timsort en el turno de ${roleInfo.shortName}; luego rota a ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}).`;
         } else {
-          whatToDoNow = `⚡ ATAJO TIMSORT (${roleInfo.shortName}): ¡Colados fuera! Ahora deposita el bloque entero de ${hand.bulkSheetIds.length} hojas (${hand.majorityYear}) en la caja AMARILLA "${hand.majorityYear}" en un solo paso sin barajar.`;
+          whatToDoNow = `Atajo Timsort (${roleInfo.shortName}): sin colados pendientes. Deposita el bloque completo de ${hand.bulkSheetIds.length} hojas (${hand.majorityYear}) en la caja "${hand.majorityYear}".`;
           isLastAction = redRemaining <= hand.bulkSheetIds.length;
           nextStepLabel = isLastAction
-            ? 'PASO 1B · Fase REDUCE (Repartir cajas a 3 mesas independientes: 2020–21 / 2022–23 / 2024–26)'
-            : `Siguiente turno: ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}) continúa vaciando otra fuente ROJA`;
+            ? 'Paso 1B · Fase REDUCE (repartir cajas a 3 mesas independientes: 2020–21 / 2022–23 / 2024–26)'
+            : `Siguiente turno: ${ROLES[afterTurnRole].name} (Rol ${afterTurnRole}) continúa con otra fuente roja`;
           if (isLastAction) {
-            cycleBadgeText = '⏭️ ÚLTIMA ACCIÓN DE MAP — AVANZA A FASE REDUCE';
-            cycleDetail = 'Al mover este último bloque Rojo se distribuyen los 7 años a las 3 mesas de trabajo.';
+            cycleBadgeText = 'Última acción de MAP · Avanza a REDUCE';
+            cycleDetail = 'Al mover este último bloque rojo se distribuyen los 7 años a las 3 mesas.';
           }
         }
       }
 
       return {
-        phaseCode: 'PASO 1A · FASE MAP',
-        phaseTitle: 'Clasificación gruesa SOLO por Año (3 en paralelo)',
-        currentStepLabel: `Paso 1A · Vaciar fuentes ROJAS → 8 cajas AMARILLAS (quedan ${redRemaining} hojas en ${sourcesLeft} fuentes)`,
+        phaseCode: 'Paso 1A · MAP',
+        phaseTitle: 'Clasificación por año en paralelo',
+        currentStepLabel: `Paso 1A · Vaciar fuentes rojas hacia cajas amarillas (quedan ${redRemaining} hojas en ${sourcesLeft} fuentes)`,
         whatToDoNow,
         nextStepLabel,
         cycleRepeats: !isLastAction,
@@ -649,7 +649,7 @@ export class ArchiveGameEngine {
         prompt!.cardstockAdded;
 
       let microStepIndex: 1 | 2 | 3 = 1;
-      let microStepTitle = 'Micro-pasada 1/3 · Separar SOLO por Turno';
+      let microStepTitle = 'Micro-pasada 1/3 · Separar por turno';
       let currentStepLabel = '';
       let whatToDoNow = '';
       let nextStepLabel = '';
@@ -663,22 +663,22 @@ export class ArchiveGameEngine {
         const desk = this.state.desks[prompt.deskId];
         if (prompt.microStep === 'MICRO_1_TURNO') {
           microStepIndex = 1;
-          microStepTitle = 'Micro-pasada 1/3 · Separar SOLO por Turno (4 colores)';
+          microStepTitle = 'Micro-pasada 1/3 · Separar por turno (4 colores)';
           const tInfo = TURNOS[prompt.turnoInHand!];
           const remainingMicro1 = TURNO_ORDER.filter(
             (t) =>
               !desk.sortedTurnosInMicro1.includes(t) &&
               this.getDeskSheets(prompt.deskId, prompt.year, 'DESK_QUEUE', t).length > 0
           ).length;
-          currentStepLabel = `Paso 1B.1 · ${roleInfo.deskLabel} · Año ${prompt.year} · Separar por Turno`;
-          whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): Separa el lote de ${prompt.sheets.length} hojas (${prompt.year} · ${tInfo.shortLabel}) en la pila "${tInfo.colorName}" de tu mesa.`;
+          currentStepLabel = `Paso 1B.1 · ${roleInfo.deskLabel} · Año ${prompt.year} · Separar por turno`;
+          whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): coloca el lote de ${prompt.sheets.length} hojas (${prompt.year} · ${tInfo.shortLabel}) en la pila ${tInfo.colorName.toLowerCase()} de tu mesa.`;
           nextStepLabel =
             remainingMicro1 <= 1
-              ? `${nextTurnSummary} · Tu mesa avanza luego a Micro-pasada 2/3 (Meses)`
-              : `${nextTurnSummary} · En tu mesa faltan ${remainingMicro1 - 1} turno(s) de ${prompt.year}`;
+              ? `${nextTurnSummary} · Tu mesa pasa luego a Micro-pasada 2/3 (Meses)`
+              : `${nextTurnSummary} · Quedan ${remainingMicro1 - 1} turno(s) de ${prompt.year} en tu mesa`;
         } else if (prompt.microStep === 'MICRO_2_MES') {
           microStepIndex = 2;
-          microStepTitle = 'Micro-pasada 2/3 · Separar SOLO por Mes (Ene–Dic)';
+          microStepTitle = 'Micro-pasada 2/3 · Separar por mes';
           const tInfo = TURNOS[prompt.activeTurno!];
           const maxMonthNote = prompt.year === 2026 ? 'Ene–Nov' : 'Ene–Dic';
           const remainingMicro2 = TURNO_ORDER.filter(
@@ -686,59 +686,59 @@ export class ArchiveGameEngine {
               !desk.sortedTurnosInMicro2.includes(t) &&
               this.getDeskSheets(prompt.deskId, prompt.year, 'DESK_TURNO', t).length > 0
           ).length;
-          currentStepLabel = `Paso 1B.2 · ${roleInfo.deskLabel} · Año ${prompt.year} · ${tInfo.shortLabel} → Meses (${maxMonthNote})`;
-          whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): Toma la pila "${tInfo.shortLabel}" (${prompt.sheets.length} hojas de ${prompt.year}) y sepárala SOLO por Mes (${maxMonthNote}) sobre tu mesa.`;
+          currentStepLabel = `Paso 1B.2 · ${roleInfo.deskLabel} · Año ${prompt.year} · ${tInfo.shortLabel} por meses (${maxMonthNote})`;
+          whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): divide la pila ${tInfo.shortLabel} (${prompt.sheets.length} hojas de ${prompt.year}) por mes (${maxMonthNote}).`;
           nextStepLabel =
             remainingMicro2 <= 1
-              ? `${nextTurnSummary} · Tu mesa avanza luego a Micro-pasada 3/3 (Cartulina + Verde)`
-              : `${nextTurnSummary} · En tu mesa faltan ${remainingMicro2 - 1} pila(s) por separar en Meses`;
+              ? `${nextTurnSummary} · Tu mesa pasa luego a Micro-pasada 3/3 (Cartulina y sellado)`
+              : `${nextTurnSummary} · Faltan ${remainingMicro2 - 1} pila(s) por dividir en meses`;
         } else if (prompt.microStep === 'MICRO_3_SELLAR') {
           microStepIndex = 3;
-          microStepTitle = 'Micro-pasada 3/3 · Cartulina de Turno y Sellar en Cubículo Verde';
+          microStepTitle = 'Micro-pasada 3/3 · Cartulina y cubículo verde';
           const tInfo = TURNOS[prompt.activeTurno!];
-          currentStepLabel = `Paso 1B.3 · ${roleInfo.deskLabel} · Sellar ${prompt.year} ${tInfo.shortLabel} → ${prompt.targetCubicleCode}`;
+          currentStepLabel = `Paso 1B.3 · ${roleInfo.deskLabel} · Sellar ${prompt.year} ${tInfo.shortLabel} en ${prompt.targetCubicleCode}`;
           if (prompt.duplicatePair.length > 0) {
-            whatToDoNow = `⚠️ ¡POSIBLE DUPLICADO! (${roleInfo.name}): Detectaste 2 folios del mismo expediente (${prompt.duplicatePair[0].expCode}) en ${prompt.year} · ${prompt.duplicatePair[0].monthDisplay}. Pega el Post-it Rojo "POSIBLE DUP." sin destruir ni fusionar.`;
-            nextStepLabel = `Sigue ${roleInfo.shortName}: añadir cartulina ${tInfo.colorName} y guardar en cubículo VERDE ${prompt.targetCubicleCode}`;
+            whatToDoNow = `Posible duplicado detectado (${prompt.duplicatePair[0].expCode}, ${prompt.duplicatePair[0].monthDisplay} ${prompt.year}): pega el post-it rojo "POSIBLE DUP." y conserva ambos folios.`;
+            nextStepLabel = `Sigue ${roleInfo.shortName}: añadir cartulina ${tInfo.colorName.toLowerCase()} y guardar en ${prompt.targetCubicleCode}`;
           } else if (!prompt.cardstockAdded) {
-            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): Montón ordenado por mes listo. Añade la cartulina ${tInfo.colorName.toUpperCase()} (${tInfo.shortLabel}) como separador.`;
-            nextStepLabel = `Sigue ${roleInfo.shortName}: guardar el bloque sellado en cubículo VERDE ${prompt.targetCubicleCode}`;
+            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): montón ordenado por mes listo. Coloca la cartulina ${tInfo.colorName.toLowerCase()} (${tInfo.shortLabel}) como separador.`;
+            nextStepLabel = `Sigue ${roleInfo.shortName}: guardar el bloque sellado en cubículo verde ${prompt.targetCubicleCode}`;
           } else {
-            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): ¡Cartulina ${tInfo.colorName} lista! Haz clic en el cubículo VERDE ${prompt.targetCubicleCode} del estante blanco para guardarlo y sellarlo.`;
+            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): cartulina lista. Selecciona el cubículo verde ${prompt.targetCubicleCode} para guardar y sellar el lote.`;
             nextStepLabel = isLastSeal
-              ? `PASO FINAL · José (Líder) guarda las ${progress.rarasTotal} hojas ! RARAS separadas en bandeja de revisión ${RARAS_REVIEW_CUBICLE}`
+              ? `Cierre · José (Líder) guarda los ${progress.rarasTotal} folios ! RARAS en la bandeja ${RARAS_REVIEW_CUBICLE}`
               : nextTurnSummary;
           }
         }
       }
 
       let cycleRepeats = true;
-      let cycleBadgeText = '🔄 EL CICLO SE REPITE (A → B → C → A...)';
-      let cycleDetail = `Faltan ${remainingToSeal} hojas en las mesas por sellar en cubículos Verdes (E#-F#).`;
+      let cycleBadgeText = 'El ciclo se repite (A → B → C)';
+      let cycleDetail = `Faltan ${remainingToSeal} hojas en mesa por sellar en cubículos verdes.`;
 
       if (isLastSeal) {
         cycleRepeats = false;
-        cycleBadgeText = '⏭️ ÚLTIMO SELLADO — AVANZA A REVISIÓN ! RARAS';
-        cycleDetail = `Con este cubículo quedan selladas las ${progress.validTotal} hojas válidas (2020–2026) en Zona Verde.`;
+        cycleBadgeText = 'Último sellado · Avanza a ! RARAS';
+        cycleDetail = `Con este cubículo quedan selladas las ${progress.validTotal} hojas válidas (2020–2026).`;
       } else if (isFinalBundle) {
         cycleRepeats = false;
-        cycleBadgeText = '⏭️ ÚLTIMO BLOQUE DE REDUCE — COMPLETA Y SELLA';
-        cycleDetail = `Solo queda este bloque final (${remainingToSeal} hojas); al sellarlo pasas al cierre de ! RARAS.`;
+        cycleBadgeText = 'Último bloque de REDUCE';
+        cycleDetail = `Queda este bloque final (${remainingToSeal} hojas) antes de cerrar ! RARAS.`;
       } else if (activeRemainingRoles.length === 1) {
         const onlyRole = activeRemainingRoles[0];
         const finishedNames = ROLE_ORDER.filter((r) => r !== onlyRole)
           .map((r) => ROLES[r].shortName)
           .join(' y ');
-        cycleBadgeText = `🔄 SE REPITE (Solo ${ROLES[onlyRole].shortName} · ${prompt?.year ?? 'cierre'})`;
-        cycleDetail = `${finishedNames} ya terminaron sus años; ${ROLES[onlyRole].shortName} cierra las últimas ${remainingToSeal} hojas.`;
+        cycleBadgeText = `Solo ${ROLES[onlyRole].shortName} (${prompt?.year ?? 'cierre'})`;
+        cycleDetail = `${finishedNames} terminaron sus años; ${ROLES[onlyRole].shortName} cierra las últimas ${remainingToSeal} hojas.`;
       } else if (activeRemainingRoles.length === 2) {
-        cycleBadgeText = `🔄 SE REPITE (${activeRemainingRoles.join(' → ')} → ${activeRemainingRoles[0]}...)`;
+        cycleBadgeText = `Ciclo ${activeRemainingRoles.join(' → ')}`;
         cycleDetail = `Quedan 2 mesas activas (${activeRemainingRoles.map((r) => ROLES[r].shortName).join(' y ')}) y ${remainingToSeal} hojas por sellar.`;
       }
 
       return {
-        phaseCode: 'PASO 1B · FASE REDUCE',
-        phaseTitle: 'Orden fino en 3 mesas independientes (3 micro-pasadas)',
+        phaseCode: 'Paso 1B · REDUCE',
+        phaseTitle: 'Orden fino en 3 mesas independientes',
         currentStepLabel,
         whatToDoNow,
         nextStepLabel,
@@ -755,14 +755,14 @@ export class ArchiveGameEngine {
     if (this.state.phase === 'PASO_FINAL_RARAS') {
       const progress = this.getProgress();
       return {
-        phaseCode: 'CIERRE · ! RARAS',
-        phaseTitle: 'Resguardo separado de excepciones (! RARAS)',
-        currentStepLabel: `Cierre · Guardar ${this.state.yellowBoxes.RARAS.length} hojas ! RARAS en bandeja de revisión ${RARAS_REVIEW_CUBICLE}`,
-        whatToDoNow: `Turno de José Sócola (Rol C · Líder): Sella las ${this.state.yellowBoxes.RARAS.length} hojas ! RARAS (sin fecha / ilegible / <2020) en la bandeja separada ${RARAS_REVIEW_CUBICLE} para revisión posterior sin mezclarlas con los años Verdes.`,
-        nextStepLabel: `¡JORNADA COMPLETADA! ${progress.total}/${progress.total} hojas ordenadas y auditadas`,
+        phaseCode: 'Cierre · ! RARAS',
+        phaseTitle: 'Resguardo separado de excepciones',
+        currentStepLabel: `Guardar ${this.state.yellowBoxes.RARAS.length} hojas ! RARAS en ${RARAS_REVIEW_CUBICLE}`,
+        whatToDoNow: `Turno de José Sócola (Rol C · Líder): guarda las ${this.state.yellowBoxes.RARAS.length} hojas ! RARAS en la bandeja separada ${RARAS_REVIEW_CUBICLE} para revisión posterior.`,
+        nextStepLabel: `Jornada completada (${progress.total}/${progress.total} hojas ordenadas y auditadas)`,
         cycleRepeats: false,
-        cycleBadgeText: '⏭️ ACCIÓN FINAL — COMPLETAR ARCHIVO',
-        cycleDetail: 'El ciclo de turnos terminó; solo falta resguardar la caja ! RARAS por separado.',
+        cycleBadgeText: 'Acción final · Completar archivo',
+        cycleDetail: 'El ciclo de mesas terminó; solo falta resguardar la caja ! RARAS aparte.',
         activeRole: 'C',
         nextRole: null,
         microStepIndex: null,
@@ -773,14 +773,14 @@ export class ArchiveGameEngine {
     const progress = this.getProgress();
     const processed = progress.greenSealed + progress.rarasSealed;
     return {
-      phaseCode: 'COMPLETADO',
-      phaseTitle: 'Cuarto de Archivo Auditado y Sellado',
-      currentStepLabel: `${processed} / ${progress.total} hojas procesadas (${progress.greenSealed} en cubículos Verdes + ${progress.rarasSealed} ! RARAS separadas)`,
-      whatToDoNow: '¡Excelente! Completaron el flujo paralelo de 3 personas (Semáforo → MAP con Timsort → REDUCE en 3 micro-pasadas → Post-its de duplicados → Cubículos Verdes).',
-      nextStepLabel: 'Listos para aplicar este mismo procedimiento en físico en el cuarto de archivo.',
+      phaseCode: 'Completado',
+      phaseTitle: 'Cuarto de archivo auditado y sellado',
+      currentStepLabel: `${processed} / ${progress.total} hojas procesadas (${progress.greenSealed} en zona verde y ${progress.rarasSealed} ! RARAS aparte)`,
+      whatToDoNow: 'Completaron el flujo paralelo de 3 personas: semáforo, fase MAP con Timsort y fase REDUCE en 3 micro-pasadas.',
+      nextStepLabel: 'Listos para aplicar este procedimiento en físico en el cuarto de archivo.',
       cycleRepeats: false,
-      cycleBadgeText: '✅ CICLO FINALIZADO (100 % COMPLETADO)',
-      cycleDetail: 'Puedes explorar la sala 3D libremente o reiniciar con otra distribución aleatoria.',
+      cycleBadgeText: 'Archivo completo (100 %)',
+      cycleDetail: 'Puedes recorrer los estantes en 3D o iniciar una nueva distribución aleatoria.',
       activeRole: this.state.activeRole,
       nextRole: null,
       microStepIndex: null,
@@ -790,7 +790,7 @@ export class ArchiveGameEngine {
 
   /**
    * Guía minimalista paso a paso para el panel compacto (Antes / Ahora / Después),
-   * el marcador permanente 3D y el resaltado de botones tras 3 s de inactividad.
+   * el marcador permanente 3D y el resaltado de botones por inactividad.
    */
   public getCurrentObjective(): ObjectiveGuide {
     const role = this.state.activeRole;
@@ -802,12 +802,12 @@ export class ArchiveGameEngine {
       if (!this.state.semaforoTagged.ROJO) {
         return {
           doneShort,
-          nowShort: 'Marca las cajas con papel (Zona Roja)',
-          nextShort: 'Felix marca las 8 cajas centrales (Amarillo)',
-          cycleShort: '🔄 Paso 0 · A → B → C',
+          nowShort: 'Marca las cajas con papel (zona roja)',
+          nextShort: 'Felix marca las 8 cajas centrales (amarilla)',
+          cycleShort: 'Paso 0 · A → B → C',
           cycleRepeats: true,
           target3DId: 'CAJA_PISO_1',
-          beaconColorHex: '#ef4444',
+          beaconColorHex: '#dc2626',
           hintButtonKey: 'semaforo-ROJO',
           stepKey: 'P0_ROJO'
         };
@@ -815,24 +815,24 @@ export class ArchiveGameEngine {
       if (!this.state.semaforoTagged.AMARILLO) {
         return {
           doneShort,
-          nowShort: 'Marca las 8 cajas centrales (Amarillo)',
-          nextShort: 'José marca cubículos vacíos (Verde)',
-          cycleShort: '🔄 Paso 0 · A → B → C',
+          nowShort: 'Marca las 8 cajas centrales (zona amarilla)',
+          nextShort: 'José marca los cubículos vacíos (verde)',
+          cycleShort: 'Paso 0 · A → B → C',
           cycleRepeats: true,
           target3DId: '2021',
-          beaconColorHex: '#facc15',
+          beaconColorHex: '#d97706',
           hintButtonKey: 'semaforo-AMARILLO',
           stepKey: 'P0_AMARILLO'
         };
       }
       return {
         doneShort,
-        nowShort: 'Marca un cubículo vacío (Zona Verde)',
-        nextShort: 'Inicia Fase MAP: separar solo por Año',
-        cycleShort: '⏭ Avanza a Fase MAP',
+        nowShort: 'Marca un cubículo vacío (zona verde)',
+        nextShort: 'Inicia Fase MAP: separar solo por año',
+        cycleShort: 'Avanza a Fase MAP',
         cycleRepeats: false,
         target3DId: 'E3-F2',
-        beaconColorHex: '#22c55e',
+        beaconColorHex: '#16a34a',
         hintButtonKey: 'semaforo-VERDE',
         stepKey: 'P0_VERDE'
       };
@@ -851,17 +851,17 @@ export class ArchiveGameEngine {
           ? recSrc.cubicleCode
             ? `estante ${recSrc.cubicleCode}`
             : recSrc.id.replace('CAJA_PISO_', 'Caja #')
-          : 'una caja Roja';
+          : 'una caja roja';
         return {
           doneShort,
           nowShort: isTim
             ? `Abre bloque Timsort en ${shortLbl}`
-            : `Toma una hoja de ${shortLbl}`,
-          nextShort: 'Mirar solo el Año → dejar en Caja Amarilla',
-          cycleShort: rem <= 1 ? '⏭ Última hoja Roja' : '🔄 Ciclo A → B → C',
+            : `Toma un folio de ${shortLbl}`,
+          nextShort: 'Leer solo el año y dejarlo en caja amarilla',
+          cycleShort: rem <= 1 ? 'Último folio rojo' : 'Ciclo A → B → C',
           cycleRepeats: rem > 1,
           target3DId: recSrc ? (recSrc.cubicleCode ?? recSrc.id) : null,
-          beaconColorHex: isTim ? '#06b6d4' : '#ef4444',
+          beaconColorHex: isTim ? '#0f766e' : '#dc2626',
           hintButtonKey: recId ? `red-${recId}` : null,
           stepKey: `MAP_PICK_${role}_${recId ?? 'NONE'}_${rem}`
         };
@@ -876,14 +876,14 @@ export class ArchiveGameEngine {
           doneShort,
           nowShort: sheet.isRare
             ? `Lleva "${sheet.yearDisplay}" a caja ! RARAS`
-            : `Deja hoja (${sheet.year}) en caja ${boxName}`,
+            : `Deja folio (${sheet.year}) en caja ${boxName}`,
           nextShort: isLast
             ? 'Pasa a Fase REDUCE (3 mesas)'
-            : `Turno de ${ROLES[afterRole].shortName} en otra fuente Roja`,
-          cycleShort: isLast ? '⏭ Avanza a REDUCE' : '🔄 Ciclo A → B → C',
+            : `Turno de ${ROLES[afterRole].shortName} en otra fuente roja`,
+          cycleShort: isLast ? 'Avanza a REDUCE' : 'Ciclo A → B → C',
           cycleRepeats: !isLast,
           target3DId: boxKey,
-          beaconColorHex: sheet.isRare ? '#f97316' : '#facc15',
+          beaconColorHex: sheet.isRare ? '#ea580c' : '#d97706',
           hintButtonKey: `yellow-${boxKey}`,
           stepKey: `MAP_DROP_${role}_${sheet.id}`
         };
@@ -899,10 +899,10 @@ export class ArchiveGameEngine {
           doneShort,
           nowShort: `Timsort: saca colado (${intr.yearDisplay}) a ${intrName}`,
           nextShort: `Luego mueve ${hand.bulkSheetIds.length} hojas (${hand.majorityYear}) juntas`,
-          cycleShort: `⚡ Timsort (${nextIdx + 1}/${hand.intruderIds.length})`,
+          cycleShort: `Timsort · colado ${nextIdx + 1}/${hand.intruderIds.length}`,
           cycleRepeats: true,
           target3DId: intrKey,
-          beaconColorHex: '#06b6d4',
+          beaconColorHex: '#0f766e',
           hintButtonKey: `yellow-${intrKey}`,
           stepKey: `MAP_TIM_INTR_${role}_${hand.sourceId}_${nextIdx}`
         };
@@ -915,11 +915,11 @@ export class ArchiveGameEngine {
         nowShort: `Timsort: mueve ${hand.bulkSheetIds.length} hojas juntas a ${majKey}`,
         nextShort: isLast
           ? 'Pasa a Fase REDUCE (3 mesas)'
-          : `Turno de ${ROLES[afterRole].shortName} en otra fuente Roja`,
-        cycleShort: isLast ? '⏭ Avanza a REDUCE' : '🔄 Ciclo A → B → C',
+          : `Turno de ${ROLES[afterRole].shortName} en otra fuente roja`,
+        cycleShort: isLast ? 'Avanza a REDUCE' : 'Ciclo A → B → C',
         cycleRepeats: !isLast,
         target3DId: majKey,
-        beaconColorHex: '#06b6d4',
+        beaconColorHex: '#0f766e',
         hintButtonKey: `yellow-${majKey}`,
         stepKey: `MAP_TIM_BULK_${role}_${hand.sourceId}`
       };
@@ -939,14 +939,14 @@ export class ArchiveGameEngine {
         prompt!.cardstockAdded;
 
       const cycleShort = isLastSeal
-        ? '⏭ Avanza a ! RARAS'
+        ? 'Avanza a ! RARAS'
         : isFinalBundle
-          ? '⏭ Último bloque'
+          ? 'Último bloque'
           : activeRemaining.length === 1
-            ? `🔄 Solo ${ROLES[activeRemaining[0]].shortName}`
+            ? `Solo ${ROLES[activeRemaining[0]].shortName}`
             : activeRemaining.length === 2
-              ? `🔄 Ciclo ${activeRemaining.join(' → ')}`
-              : '🔄 Ciclo A → B → C';
+              ? `Ciclo ${activeRemaining.join(' → ')}`
+              : 'Ciclo A → B → C';
 
       const nextTurnShort =
         nextRole && nextRole !== role
@@ -975,12 +975,12 @@ export class ArchiveGameEngine {
           const tInfo = TURNOS[t];
           return {
             doneShort,
-            nowShort: `Divide ${prompt.year} · ${tInfo.shortLabel} por Meses`,
+            nowShort: `Divide ${prompt.year} · ${tInfo.shortLabel} por meses`,
             nextShort: nextTurnShort,
             cycleShort,
             cycleRepeats: !isLastSeal,
             target3DId: `${prompt.deskId}_MES`,
-            beaconColorHex: '#38bdf8',
+            beaconColorHex: '#0284c7',
             hintButtonKey: 'reduce-month',
             stepKey: `RED_M2_${prompt.deskId}_${prompt.year}_T${t}`
           };
@@ -992,12 +992,12 @@ export class ArchiveGameEngine {
           if (prompt.duplicatePair.length > 0) {
             return {
               doneShort,
-              nowShort: 'Pega Post-it Rojo "POSIBLE DUP." (no botar)',
-              nextShort: `Luego cartulina ${tInfo.colorName} → ${prompt.targetCubicleCode}`,
+              nowShort: 'Pega post-it rojo "POSIBLE DUP." (conservar ambos)',
+              nextShort: `Luego cartulina ${tInfo.colorName.toLowerCase()} → ${prompt.targetCubicleCode}`,
               cycleShort,
               cycleRepeats: !isFinalBundle,
               target3DId: `${prompt.deskId}_MES`,
-              beaconColorHex: '#ef4444',
+              beaconColorHex: '#dc2626',
               hintButtonKey: 'dup-flag',
               stepKey: `RED_DUP_${prompt.deskId}_${prompt.year}_T${t}`
             };
@@ -1005,8 +1005,8 @@ export class ArchiveGameEngine {
           if (!prompt.cardstockAdded) {
             return {
               doneShort,
-              nowShort: `Añade cartulina ${tInfo.colorName} (${tInfo.shortLabel})`,
-              nextShort: `Guardar en cubículo Verde ${prompt.targetCubicleCode}`,
+              nowShort: `Añade cartulina ${tInfo.colorName.toLowerCase()} (${tInfo.shortLabel})`,
+              nextShort: `Guardar en cubículo verde ${prompt.targetCubicleCode}`,
               cycleShort,
               cycleRepeats: !isFinalBundle,
               target3DId: `${prompt.deskId}_MES`,
@@ -1024,7 +1024,7 @@ export class ArchiveGameEngine {
             cycleShort,
             cycleRepeats: !isLastSeal,
             target3DId: prompt.targetCubicleCode ?? null,
-            beaconColorHex: '#22c55e',
+            beaconColorHex: '#16a34a',
             hintButtonKey: `seal-${prompt.targetCubicleCode}`,
             stepKey: `RED_SEAL_${prompt.deskId}_${prompt.year}_T${t}`
           };
@@ -1038,10 +1038,10 @@ export class ArchiveGameEngine {
         doneShort,
         nowShort: `Guarda ${count} hojas ! RARAS en ${RARAS_REVIEW_CUBICLE}`,
         nextShort: 'Completar el archivo al 100 %',
-        cycleShort: '⏭ Acción final',
+        cycleShort: 'Acción final',
         cycleRepeats: false,
         target3DId: RARAS_REVIEW_CUBICLE,
-        beaconColorHex: '#f59e0b',
+        beaconColorHex: '#d97706',
         hintButtonKey: 'seal-raras',
         stepKey: 'FINAL_RARAS'
       };
@@ -1049,12 +1049,12 @@ export class ArchiveGameEngine {
 
     return {
       doneShort,
-      nowShort: '¡Archivo 100 % ordenado y auditado!',
-      nextShort: 'Explora los estantes Verdes o reinicia',
-      cycleShort: '✅ Completado',
+      nowShort: 'Archivo 100 % ordenado y auditado',
+      nextShort: 'Recorre los estantes verdes o inicia otra partida',
+      cycleShort: 'Completado',
       cycleRepeats: false,
       target3DId: null,
-      beaconColorHex: '#22c55e',
+      beaconColorHex: '#16a34a',
       hintButtonKey: null,
       stepKey: 'COMPLETADO'
     };
@@ -1115,11 +1115,11 @@ export class ArchiveGameEngine {
         `${ROLES[role].shortName} etiquetó la ZONA ROJA (5 cajas del suelo + 4 cubículos sin auditar).`,
         'success'
       );
-      this.state.lastActionSummary = `${ROLES[role].shortName} marcó Zona Roja`;
+      this.state.lastActionSummary = `${ROLES[role].shortName} marcó zona roja`;
       this.state.activeRole = 'B';
       return {
         ok: true,
-        feedback: '🔴 ZONA ROJA etiquetada (cajas del piso y estantes sin auditar). Turno de Felix Ugarte (Rol B).',
+        feedback: 'Zona roja etiquetada. Turno de Felix Ugarte (Rol B).',
         tone: 'success',
         events
       };
@@ -1132,14 +1132,14 @@ export class ArchiveGameEngine {
       this.pushLog(
         this.state,
         role,
-        `${ROLES[role].shortName} preparó la ZONA AMARILLA (8 cajas centrales 2020–2026 + ! RARAS y 3 mesas de trabajo).`,
+        `${ROLES[role].shortName} preparó la zona amarilla (8 cajas centrales y 3 mesas).`,
         'success'
       );
-      this.state.lastActionSummary = `${ROLES[role].shortName} marcó Zona Amarilla`;
+      this.state.lastActionSummary = `${ROLES[role].shortName} marcó zona amarilla`;
       this.state.activeRole = 'C';
       return {
         ok: true,
-        feedback: '🟡 ZONA AMARILLA etiquetada (8 cajas centrales + 3 mesas). Turno de José Sócola (Rol C · Líder).',
+        feedback: 'Zona amarilla etiquetada. Turno de José Sócola (Rol C · Líder).',
         tone: 'success',
         events
       };
@@ -1156,15 +1156,15 @@ export class ArchiveGameEngine {
     this.pushLog(
       this.state,
       role,
-      `${ROLES[role].shortName} selló los cubículos vacíos como ZONA VERDE inicial y activó la regla: prohibido meter papel Rojo directo a Verde.`,
+      `${ROLES[role].shortName} selló los cubículos vacíos como zona verde inicial.`,
       'success'
     );
-    this.state.lastActionSummary = `${ROLES[role].shortName} marcó Zona Verde`;
+    this.state.lastActionSummary = `${ROLES[role].shortName} marcó zona verde`;
     this.state.phase = 'PASO_1A_MAP';
     this.state.activeRole = 'A';
     return {
       ok: true,
-      feedback: '🟢 ZONA VERDE lista. Paso 0 completo → ¡Inicia PASO 1A (Fase MAP) con Orlando Dorival (Rol A)!',
+      feedback: 'Zona verde lista. Comienza Paso 1A (Fase MAP) con Orlando Dorival.',
       tone: 'success',
       events
     };
@@ -1220,7 +1220,7 @@ export class ArchiveGameEngine {
       if (freeSources.length > 0) {
         const recId = this.getRecommendedRedSourceId(role);
         const recLabel = recId ? this.state.redSources[recId].label : 'otra fuente libre';
-        const msg = `⚠️ Trabajo en paralelo: ${ROLES[occupant].shortName} (Rol ${occupant}) ya está vaciando ${source.label}. Elige otra fuente ROJA libre (ej. ${recLabel}) para no estorbarse.`;
+        const msg = `Trabajo en paralelo: ${ROLES[occupant].shortName} ya está vaciando ${source.label}. Elige otra fuente libre (por ejemplo, ${recLabel}).`;
         this.pushLog(this.state, role, msg, 'warning');
         return {
           ok: false,
@@ -1263,7 +1263,7 @@ export class ArchiveGameEngine {
         this.pushLog(
           this.state,
           role,
-          `⚡ ${ROLES[role].shortName} detectó bloque semi-ordenado en ${source.label}: ${bulkSheetIds.length} hojas de ${maj} y ${intruderIds.length} colado(s). Atajo Timsort activado.`,
+          `${ROLES[role].shortName} activó atajo Timsort en ${source.label}: ${bulkSheetIds.length} hojas de ${maj} y ${intruderIds.length} colado(s).`,
           'timsort'
         );
 
@@ -1271,7 +1271,7 @@ export class ArchiveGameEngine {
 
         return {
           ok: true,
-          feedback: `⚡ ¡ATAJO TIMSORT! En ${source.label} hay ${bulkSheetIds.length} hojas de ${maj} y solo ${intruderIds.length} colado(s). Saca los colados a sus cajas y mueve el bloque entero sin barajar.`,
+          feedback: `Atajo Timsort: ${source.label} tiene ${bulkSheetIds.length} hojas de ${maj} y ${intruderIds.length} colado(s). Saca los colados primero y mueve el bloque entero sin barajar.`,
           tone: 'timsort',
           events: []
         };
@@ -1349,7 +1349,7 @@ export class ArchiveGameEngine {
     this.state.stats.mistakesCount++;
     this.state.stats.semaforoViolationsBlocked++;
     const role = this.state.activeRole;
-    const msg = `🚫 REGLA DEL SEMÁFORO BLOQUEADA: Prohibido meter papel ROJO directo al cubículo VERDE ${cubicleCode}. Primero pasa por las 8 Cajas AMARILLAS (Fase MAP) y luego ordénalo en mesa (Fase REDUCE).`;
+    const msg = `Regla del semáforo: no puedes llevar papel rojo directo al cubículo verde ${cubicleCode}. Clasifícalo primero en las cajas amarillas y luego en mesa.`;
     this.pushLog(this.state, role, msg, 'error');
     return {
       ok: false,
@@ -1396,12 +1396,12 @@ export class ArchiveGameEngine {
       if (boxKey !== expectedKey) {
         this.state.stats.mistakesCount++;
         const reason = sheet.isRare
-          ? `Folio #${String(sheet.folioNumber).padStart(3, '0')} es "${sheet.yearDisplay}" → debe ir a la caja AMARILLA "! RARAS", no a "${boxKey}".`
-          : `Folio #${String(sheet.folioNumber).padStart(3, '0')} es del año ${sheet.year} → debe ir a la caja AMARILLA "${expectedKey}", no a "${boxKey}".`;
+          ? `El folio #${String(sheet.folioNumber).padStart(3, '0')} figura como "${sheet.yearDisplay}" y corresponde a la caja "! RARAS", no a "${boxKey}".`
+          : `El folio #${String(sheet.folioNumber).padStart(3, '0')} es del año ${sheet.year} y corresponde a la caja "${expectedKey}", no a "${boxKey}".`;
         this.pushLog(this.state, role, `Error MAP: ${reason}`, 'error');
         return {
           ok: false,
-          feedback: `❌ ${reason}`,
+          feedback: reason,
           tone: 'error',
           ruleViolation: 'WRONG_YEAR',
           events: []
@@ -1431,7 +1431,7 @@ export class ArchiveGameEngine {
         this.clearEmptyRoleSources();
         if (source.cubicleCode) {
           this.state.cubicles[source.cubicleCode].zone = 'GREEN';
-          freedNote = ` 🟢 Cubículo ${source.cubicleCode} vaciado y convertido a Zona Verde.`;
+          freedNote = ` Cubículo ${source.cubicleCode} vaciado y pasado a zona verde.`;
         }
       }
 
@@ -1442,13 +1442,13 @@ export class ArchiveGameEngine {
       const advanced = this.checkAndAdvanceFromMap(events);
       const boxLabel = boxKey === 'RARAS' ? '! RARAS' : boxKey;
       this.state.lastActionSummary = `${ROLES[role].shortName} dejó #${String(sheet.folioNumber).padStart(3, '0')} en ${boxLabel}`;
-      const logMsg = `${ROLES[role].shortName} clasificó Folio #${String(sheet.folioNumber).padStart(3, '0')} (${sheet.yearDisplay}) → Caja AMARILLA ${boxLabel}.${freedNote}`;
+      const logMsg = `${ROLES[role].shortName} clasificó folio #${String(sheet.folioNumber).padStart(3, '0')} (${sheet.yearDisplay}) en caja ${boxLabel}.${freedNote}`;
       this.pushLog(this.state, role, logMsg, 'success');
 
       if (advanced) {
         return {
           ok: true,
-          feedback: `✅ ¡Fase MAP completada (0 hojas Rojas)! Las cajas de años se repartieron a las 3 mesas independientes. Inicia PASO 1B (Fase REDUCE) con Orlando Dorival (Rol A).`,
+          feedback: 'Fase MAP completada (0 hojas rojas). Las cajas se repartieron a las 3 mesas para iniciar Fase REDUCE con Orlando Dorival.',
           tone: 'success',
           events
         };
@@ -1457,7 +1457,7 @@ export class ArchiveGameEngine {
       this.state.activeRole = getNextRoleInCycle(role);
       return {
         ok: true,
-        feedback: `✅ ${ROLES[role].shortName} → Caja ${boxLabel}.${freedNote} Turno siguiente: ${ROLES[this.state.activeRole].name} (Rol ${this.state.activeRole}).`,
+        feedback: `${ROLES[role].shortName} dejó el folio en ${boxLabel}.${freedNote} Turno de ${ROLES[this.state.activeRole].name}.`,
         tone: 'success',
         events
       };
@@ -1476,7 +1476,7 @@ export class ArchiveGameEngine {
         this.state.stats.mistakesCount++;
         return {
           ok: false,
-          feedback: `❌ El colado Folio #${String(intruder.folioNumber).padStart(3, '0')} es de "${intruder.yearDisplay}". Sácalo primero a la caja AMARILLA "${expectedKey}".`,
+          feedback: `El colado #${String(intruder.folioNumber).padStart(3, '0')} es "${intruder.yearDisplay}". Sácalo primero a la caja "${expectedKey === 'RARAS' ? '! RARAS' : expectedKey}".`,
           tone: 'error',
           ruleViolation: 'WRONG_YEAR',
           events: []
@@ -1504,8 +1504,8 @@ export class ArchiveGameEngine {
       const remIntruders = hand.intruderIds.length - hand.extractedIntruderIds.length;
       const msg =
         remIntruders > 0
-          ? `⚡ Colado (${intruder.yearDisplay}) sacado a caja ${boxKey}. Queda ${remIntruders} colado más antes de mover el bloque entero de ${hand.majorityYear}.`
-          : `⚡ ¡Todos los colados fuera! Ahora haz clic en la caja AMARILLA "${hand.majorityYear}" para mover las ${hand.bulkSheetIds.length} hojas juntas sin barajar.`;
+          ? `Colado (${intruder.yearDisplay}) retirado a ${boxKey === 'RARAS' ? '! RARAS' : boxKey}. Queda ${remIntruders} colado antes de mover el bloque de ${hand.majorityYear}.`
+          : `Colados retirados. Deposita ahora las ${hand.bulkSheetIds.length} hojas de ${hand.majorityYear} juntas en su caja.`;
 
       this.state.lastActionSummary = `${ROLES[role].shortName} sacó colado (${intruder.yearDisplay}) a ${boxKey === 'RARAS' ? '! RARAS' : boxKey}`;
       this.pushLog(this.state, role, `${ROLES[role].shortName} sacó colado (${intruder.yearDisplay}) de ${source.label}.`, 'timsort');
@@ -1523,7 +1523,7 @@ export class ArchiveGameEngine {
       this.state.stats.mistakesCount++;
       return {
         ok: false,
-        feedback: `❌ El bloque entero pertenece al año ${hand.majorityYear}. Deposítalo en la caja AMARILLA "${hand.majorityYear}".`,
+        feedback: `Este bloque entero pertenece al año ${hand.majorityYear}. Déjalo en la caja "${hand.majorityYear}".`,
         tone: 'error',
         ruleViolation: 'WRONG_YEAR',
         events: []
@@ -1555,7 +1555,7 @@ export class ArchiveGameEngine {
         source.id,
         `YELLOW_${expectedMajorityKey}`,
         movedCount,
-        '#06b6d4',
+        '#0f766e',
         `Timsort ×${movedCount}`
       )
     ];
@@ -1569,14 +1569,14 @@ export class ArchiveGameEngine {
     this.pushLog(
       this.state,
       role,
-      `⚡ Atajo Timsort completado por ${ROLES[role].shortName}: movió ${movedCount} hojas de ${hand.majorityYear} intactas en 1 turno y liberó ${source.cubicleCode} a Zona Verde.`,
+      `Atajo Timsort completado por ${ROLES[role].shortName}: ${movedCount} hojas de ${hand.majorityYear} movidas intactas y cubículo ${source.cubicleCode} liberado.`,
       'timsort'
     );
 
     if (advanced) {
       return {
         ok: true,
-        feedback: `⚡ ¡Bloque de ${movedCount} hojas (${hand.majorityYear}) movido y Fase MAP completada! Avanzamos a PASO 1B (Fase REDUCE).`,
+        feedback: `Bloque de ${movedCount} hojas (${hand.majorityYear}) movido y Fase MAP completada. Inicia Fase REDUCE.`,
         tone: 'timsort',
         events
       };
@@ -1585,7 +1585,7 @@ export class ArchiveGameEngine {
     this.state.activeRole = getNextRoleInCycle(role);
     return {
       ok: true,
-      feedback: `⚡ ¡Atajo Timsort! ${movedCount} hojas (${hand.majorityYear}) movidas en bloque sin barajar. Cubículo ${source.cubicleCode} ahora es 🟢 Verde. Turno de ${ROLES[this.state.activeRole].name}.`,
+      feedback: `Timsort completado: ${movedCount} hojas (${hand.majorityYear}) movidas en bloque. Cubículo ${source.cubicleCode} queda verde. Turno de ${ROLES[this.state.activeRole].name}.`,
       tone: 'timsort',
       events
     };
@@ -1632,7 +1632,7 @@ export class ArchiveGameEngine {
     this.pushLog(
       this.state,
       'C',
-      '✅ PASO 1A (Fase MAP) TERMINADO: Las cajas de 2020–2026 pasaron a las 3 mesas (Orlando 2020–21, Felix 2022–23, José 2024–26). ! RARAS queda separada.',
+      'Paso 1A (Fase MAP) terminado: las cajas de 2020–2026 pasaron a las 3 mesas (Orlando 2020–21, Felix 2022–23, José 2024–26). ! RARAS queda separada.',
       'success'
     );
     return true;
@@ -1653,7 +1653,7 @@ export class ArchiveGameEngine {
       this.pushLog(
         this.state,
         'C',
-        `🎉 ¡Las 3 mesas terminaron sus años (${progress.greenSealed} hojas selladas en cubículos Verdes)! Solo falta que José Sócola (Líder) resguarde las ${progress.rarasPending} hojas ! RARAS.`,
+        `Las 3 mesas terminaron sus años (${progress.greenSealed} hojas selladas en zona verde). Solo falta que José Sócola resguarde las ${progress.rarasPending} hojas ! RARAS.`,
         'success'
       );
       return true;
@@ -1708,7 +1708,7 @@ export class ArchiveGameEngine {
       const chosenInfo = TURNOS[chosenTurno];
       return {
         ok: false,
-        feedback: `❌ El lote en mano es de ${expInfo.shortLabel}, no de ${chosenInfo.shortLabel}. Colócalo en la pila ${expInfo.colorName}.`,
+        feedback: `Este lote es de ${expInfo.shortLabel}, no de ${chosenInfo.shortLabel}. Colócalo en la pila ${expInfo.colorName.toLowerCase()}.`,
         tone: 'error',
         ruleViolation: 'WRONG_TURNO',
         events: []
@@ -1757,7 +1757,7 @@ export class ArchiveGameEngine {
     this.advanceReduceTurn();
     return {
       ok: true,
-      feedback: `✅ ${ROLES[role].shortName} separó ${sheets.length} hojas (${year} · ${tInfo.shortLabel}).${microAdvanceNote} Turno de ${ROLES[this.state.activeRole].name}.`,
+      feedback: `${ROLES[role].shortName} separó ${sheets.length} hojas (${year} · ${tInfo.shortLabel}).${microAdvanceNote} Turno de ${ROLES[this.state.activeRole].name}.`,
       tone: 'success',
       events
     };
@@ -1850,7 +1850,7 @@ export class ArchiveGameEngine {
     this.advanceReduceTurn();
     return {
       ok: true,
-      feedback: `✅ ${ROLES[role].shortName} separó ${year} ${tInfo.shortLabel} en meses (${Array.from(monthsPresent).join(', ')}).${microAdvanceNote} Turno de ${ROLES[this.state.activeRole].name}.`,
+      feedback: `${ROLES[role].shortName} separó ${year} ${tInfo.shortLabel} por meses (${Array.from(monthsPresent).join(', ')}).${microAdvanceNote} Turno de ${ROLES[this.state.activeRole].name}.`,
       tone: 'success',
       events
     };
@@ -1886,7 +1886,7 @@ export class ArchiveGameEngine {
 
     if (action === 'DISCARD_ONE') {
       this.state.stats.mistakesCount++;
-      const msg = '🚫 PROTOCOLO DE DUPLICADOS: Prohibido destruir o botar hojas clínicas físicas. Conserva ambos folios y pega un Post-it Rojo "POSIBLE DUP.".';
+      const msg = 'Protocolo de duplicados: nunca se destruyen ni descartan folios físicos. Conserva ambos y pega el post-it rojo "POSIBLE DUP.".';
       this.pushLog(this.state, role, msg, 'error');
       return {
         ok: false,
@@ -1899,7 +1899,7 @@ export class ArchiveGameEngine {
 
     if (action === 'MERGE') {
       this.state.stats.mistakesCount++;
-      const msg = '🚫 PROTOCOLO DE DUPLICADOS: Prohibido fusionar o engrapar dos expedientes en mesa. Solo marca con Post-it Rojo "POSIBLE DUP." para revisión posterior.';
+      const msg = 'Protocolo de duplicados: no fusiones ni engrapes expedientes en mesa. Señálalos con post-it rojo "POSIBLE DUP." para revisión.';
       this.pushLog(this.state, role, msg, 'error');
       return {
         ok: false,
@@ -1923,21 +1923,21 @@ export class ArchiveGameEngine {
     if (!isAuto) this.state.manualActionsCount++;
 
     const events: GameAnimationEvent[] = [
-      this.createEvent('POST_IT', role, deskId, deskId, flagged.length, '#ef4444', 'POSIBLE DUP.')
+      this.createEvent('POST_IT', role, deskId, deskId, flagged.length, '#dc2626', 'POSIBLE DUP.')
     ];
 
     const expCode = flagged[0]?.expCode ?? groupId;
-    this.state.lastActionSummary = `${ROLES[role].shortName} pegó Post-it "POSIBLE DUP."`;
+    this.state.lastActionSummary = `${ROLES[role].shortName} pegó post-it "POSIBLE DUP."`;
     this.pushLog(
       this.state,
       role,
-      `📌 ${ROLES[role].shortName} pegó Post-it Rojo "POSIBLE DUP." en los ${flagged.length} folios de ${expCode} (ambos conservados intactos).`,
+      `${ROLES[role].shortName} pegó post-it rojo "POSIBLE DUP." en los ${flagged.length} folios de ${expCode} (ambos conservados).`,
       'duplicate'
     );
 
     return {
       ok: true,
-      feedback: `📌 ¡Correcto! Post-it Rojo "POSIBLE DUP." pegado en ${expCode} sin destruir ni fusionar folios. Ahora añade la cartulina del Turno.`,
+      feedback: `Post-it rojo "POSIBLE DUP." aplicado en ${expCode} sin destruir ni fusionar folios. Ahora añade la cartulina del turno.`,
       tone: 'duplicate',
       events
     };
@@ -1961,7 +1961,7 @@ export class ArchiveGameEngine {
     if (desk.pendingDuplicateGroupId) {
       return {
         ok: false,
-        feedback: '⚠️ Primero pega el Post-it Rojo "POSIBLE DUP." en los folios sospechosos de duplicado.',
+        feedback: 'Primero pega el post-it rojo "POSIBLE DUP." en los folios sospechosos de duplicado.',
         tone: 'warning',
         ruleViolation: 'DUPLICATE_PROTOCOL',
         events: []
@@ -1972,7 +1972,7 @@ export class ArchiveGameEngine {
       const targetCode = getTargetCubicleCode(year, desk.activeTurnoForSeal);
       return {
         ok: true,
-        feedback: `La cartulina ya está colocada. Haz clic en el cubículo Verde ${targetCode} para sellar el bloque.`,
+        feedback: `La cartulina ya está colocada. Selecciona el cubículo verde ${targetCode} para sellar el lote.`,
         tone: 'info',
         events: []
       };
@@ -1988,10 +1988,10 @@ export class ArchiveGameEngine {
 
     const tInfo = TURNOS[turno];
     const targetCode = getTargetCubicleCode(year, turno);
-    this.state.lastActionSummary = `${ROLES[role].shortName} puso cartulina ${tInfo.colorName}`;
+    this.state.lastActionSummary = `${ROLES[role].shortName} puso cartulina ${tInfo.colorName.toLowerCase()}`;
     return {
       ok: true,
-      feedback: `🗂️ Cartulina ${tInfo.colorName.toUpperCase()} añadida al montón ordenado (${year} · ${tInfo.shortLabel}). Ahora guárdalo en el cubículo VERDE ${targetCode}.`,
+      feedback: `Cartulina ${tInfo.colorName.toLowerCase()} añadida (${year} · ${tInfo.shortLabel}). Ahora guarda el lote en el cubículo verde ${targetCode}.`,
       tone: 'success',
       events: []
     };
@@ -2002,7 +2002,7 @@ export class ArchiveGameEngine {
     if (this.state.phase !== 'PASO_1B_REDUCE') {
       return {
         ok: false,
-        feedback: 'El sellado en cubículos Verdes ocurre durante el Paso 1B (Fase REDUCE).',
+        feedback: 'El sellado en cubículos verdes ocurre durante el Paso 1B (Fase REDUCE).',
         tone: 'warning',
         ruleViolation: 'WRONG_STEP',
         events: []
@@ -2017,7 +2017,7 @@ export class ArchiveGameEngine {
     if (!year || desk.microStep !== 'MICRO_3_SELLAR' || !desk.activeTurnoForSeal) {
       return {
         ok: false,
-        feedback: 'Completa primero las Micro-pasadas 1 y 2 antes de guardar en un cubículo Verde.',
+        feedback: 'Completa primero las Micro-pasadas 1 y 2 antes de guardar en un cubículo verde.',
         tone: 'warning',
         ruleViolation: 'WRONG_STEP',
         events: []
@@ -2027,7 +2027,7 @@ export class ArchiveGameEngine {
     if (desk.pendingDuplicateGroupId) {
       return {
         ok: false,
-        feedback: '⚠️ Antes de guardar en el estante Verde, pega el Post-it Rojo "POSIBLE DUP." en la sospecha de duplicado.',
+        feedback: 'Antes de guardar en el estante verde, pega el post-it rojo "POSIBLE DUP." en la sospecha de duplicado.',
         tone: 'warning',
         ruleViolation: 'DUPLICATE_PROTOCOL',
         events: []
@@ -2037,7 +2037,7 @@ export class ArchiveGameEngine {
     if (!desk.pendingCardstockAdded) {
       return {
         ok: false,
-        feedback: `⚠️ Primero añade la cartulina ${TURNOS[desk.activeTurnoForSeal].colorName} del Turno antes de guardar en el estante Verde.`,
+        feedback: `Primero añade la cartulina ${TURNOS[desk.activeTurnoForSeal].colorName.toLowerCase()} del turno antes de guardar en el estante verde.`,
         tone: 'warning',
         ruleViolation: 'WRONG_STEP',
         events: []
@@ -2050,7 +2050,7 @@ export class ArchiveGameEngine {
       this.state.stats.mistakesCount++;
       return {
         ok: false,
-        feedback: `❌ Año ${year} · ${TURNOS[turno].shortLabel} corresponde al cubículo VERDE ${expectedCode} (no a ${cubicleCode}).`,
+        feedback: `${year} · ${TURNOS[turno].shortLabel} corresponde al cubículo verde ${expectedCode}, no a ${cubicleCode}.`,
         tone: 'error',
         ruleViolation: 'WRONG_CUBICLE',
         events: []
@@ -2109,7 +2109,7 @@ export class ArchiveGameEngine {
         deskNote = ` ¡Año ${year} sellado completo! Siguiente en mesa: ${desk.years[desk.activeYearIndex]}.`;
       } else {
         desk.microStep = 'DONE';
-        deskNote = ` 🏆 ¡${ROLES[role].shortName} terminó todos sus años (${desk.years.join(', ')})!`;
+        deskNote = ` ${ROLES[role].shortName} completó todos sus años (${desk.years.join(', ')}).`;
       }
     }
 
@@ -2121,7 +2121,7 @@ export class ArchiveGameEngine {
     this.pushLog(
       this.state,
       role,
-      `🟢 ${ROLES[role].shortName} [1B.3] selló ${sheets.length} hojas (${year} · ${TURNOS[turno].shortLabel}) en cubículo VERDE ${expectedCode}.${deskNote}`,
+      `${ROLES[role].shortName} [1B.3] selló ${sheets.length} hojas (${year} · ${TURNOS[turno].shortLabel}) en ${expectedCode}.${deskNote}`,
       'success'
     );
 
@@ -2130,7 +2130,7 @@ export class ArchiveGameEngine {
       const progress = this.getProgress();
       return {
         ok: true,
-        feedback: `🟢 ¡Cubículo ${expectedCode} sellado y las ${progress.greenSealed} hojas válidas (2020–2026) completas! Turno final de José Sócola (Líder) para resguardar las ${progress.rarasPending} hojas ! RARAS.`,
+        feedback: `Cubículo ${expectedCode} sellado y las ${progress.greenSealed} hojas válidas (2020–2026) completas. Turno final de José Sócola para resguardar ! RARAS.`,
         tone: 'success',
         events
       };
@@ -2138,7 +2138,7 @@ export class ArchiveGameEngine {
 
     return {
       ok: true,
-      feedback: `🟢 ${ROLES[role].shortName} selló ${expectedCode} (${sheets.length} hojas con cartulina ${TURNOS[turno].colorName}).${deskNote} Turno de ${ROLES[this.state.activeRole].name}.`,
+      feedback: `${ROLES[role].shortName} selló ${expectedCode} (${sheets.length} hojas, cartulina ${TURNOS[turno].colorName.toLowerCase()}).${deskNote} Turno de ${ROLES[this.state.activeRole].name}.`,
       tone: 'success',
       events
     };
@@ -2163,7 +2163,7 @@ export class ArchiveGameEngine {
       this.state.stats.mistakesCount++;
       return {
         ok: false,
-        feedback: `❌ Las hojas ! RARAS NO se mezclan en cubículos de años válidos (${cubicleCode}). Guárdalas en la bandeja separada ${RARAS_REVIEW_CUBICLE}.`,
+        feedback: `Las hojas ! RARAS no se mezclan en cubículos de años válidos (${cubicleCode}). Guárdalas en la bandeja ${RARAS_REVIEW_CUBICLE}.`,
         tone: 'error',
         ruleViolation: 'WRONG_CUBICLE',
         events: []
@@ -2192,7 +2192,7 @@ export class ArchiveGameEngine {
         'YELLOW_RARAS',
         RARAS_REVIEW_CUBICLE,
         raras.length,
-        '#f59e0b',
+        '#d97706',
         `! RARAS (${raras.length})`
       )
     ];
@@ -2203,13 +2203,13 @@ export class ArchiveGameEngine {
     this.pushLog(
       this.state,
       'C',
-      `🏁 José Sócola (Líder) resguardó las ${progress.rarasSealed} hojas ! RARAS en ${RARAS_REVIEW_CUBICLE}. ¡${processed}/${progress.total} hojas organizadas y auditadas!`,
+      `José Sócola resguardó las ${progress.rarasSealed} hojas ! RARAS en ${RARAS_REVIEW_CUBICLE}. ${processed}/${progress.total} hojas organizadas y auditadas.`,
       'success'
     );
 
     return {
       ok: true,
-      feedback: `🏁 ¡Misión cumplida! ${progress.greenSealed} hojas selladas en cubículos Verdes (E1-F1..E7-F4) y ${progress.rarasSealed} hojas ! RARAS separadas en ${RARAS_REVIEW_CUBICLE} para revisión.`,
+      feedback: `Archivo completo: ${progress.greenSealed} hojas selladas en zona verde (E1-F1..E7-F4) y ${progress.rarasSealed} hojas ! RARAS separadas en ${RARAS_REVIEW_CUBICLE}.`,
       tone: 'success',
       events
     };
@@ -2262,8 +2262,8 @@ export class ArchiveGameEngine {
             ok: stepsDone > 0,
             feedback:
               stepsDone > 0
-                ? `⚡ Paso rápido avanzó ${stepsDone} turno(s) y se detuvo: ¡hay una sospecha de duplicado (${prompt.duplicatePair[0].expCode}) que requiere tu Post-it Rojo!`
-                : `⚠️ Detenido por sospecha de duplicado (${prompt.duplicatePair[0].expCode}). Pega el Post-it Rojo "POSIBLE DUP." antes de continuar.`,
+                ? `Avance rápido pausado tras ${stepsDone} turno(s): posible duplicado (${prompt.duplicatePair[0].expCode}) pendiente de post-it rojo.`
+                : `Pausado por posible duplicado (${prompt.duplicatePair[0].expCode}). Pega el post-it rojo "POSIBLE DUP." antes de seguir.`,
             tone: 'duplicate',
             events: allEvents
           };
@@ -2279,8 +2279,8 @@ export class ArchiveGameEngine {
       ok: stepsDone > 0,
       feedback:
         this.state.phase !== startPhase
-          ? `⚡ Paso rápido completó ${stepsDone} turno(s) y avanzó a la siguiente fase (${this.getSignboard().phaseCode}).`
-          : `⚡ Paso rápido ejecutó ${stepsDone} turno(s) rotando A → B → C. Ahora le toca a ${ROLES[this.state.activeRole].name}.`,
+          ? `Avance rápido completó ${stepsDone} turno(s) y pasó a ${this.getSignboard().phaseCode}.`
+          : `Avance rápido ejecutó ${stepsDone} turno(s) (A → B → C). Turno de ${ROLES[this.state.activeRole].name}.`,
       tone: 'info',
       events: allEvents
     };
@@ -2319,7 +2319,7 @@ export class ArchiveGameEngine {
 
     return {
       ok: turnsRun > 0,
-      feedback: `⏩ Fase acelerada (${turnsRun} turnos ejecutados siguiendo A → B → C). Ahora en: ${this.getSignboard().phaseCode}.`,
+      feedback: `Fase completada (${turnsRun} turnos en rotación A → B → C). Ahora en ${this.getSignboard().phaseCode}.`,
       tone: 'success',
       events: collectedEvents
     };
