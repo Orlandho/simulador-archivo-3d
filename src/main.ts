@@ -1,10 +1,15 @@
 import './style.css';
-import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE, ROLES } from './game/constants';
+import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE, ROLES, TURNOS } from './game/constants';
 import { ArchiveGameEngine } from './game/engine';
-import type { ActionResult, YellowBoxKey } from './game/types';
+import type { ActionResult, SemaforoTarget, TurnoId, YellowBoxKey } from './game/types';
 import { AudioFx } from './scene/AudioFx';
 import type { InteractiveUserData } from './scene/RoomBuilder';
-import { SceneManager, type CameraPovMode, type GraphicsQuality } from './scene/SceneManager';
+import {
+  SceneManager,
+  type CameraPovMode,
+  type ChoreographyRequest,
+  type GraphicsQuality
+} from './scene/SceneManager';
 import { HudController, type UserSettings } from './ui/HudController';
 
 const SETTINGS_STORAGE_KEY = 'simulador3d.settings.v1';
@@ -60,16 +65,12 @@ const viewport = document.getElementById('viewport-3d')!;
 function applyResult(
   res: ActionResult,
   allowAutoFocus = true,
-  suppressPackets = false,
+  choreography: ChoreographyRequest | null = null,
   forceToast = false
 ): void {
   const prevPhase = sceneManager.getLastSyncedPhase();
   const curState = engine.getState();
   const phaseChanged = prevPhase !== null && prevPhase !== curState.phase;
-  const hasPostIt = res.events.some((ev) => ev.kind === 'POST_IT');
-  const activeDeskHasPendingDup =
-    curState.phase === 'PASO_1B_REDUCE' &&
-    curState.desks[DESK_BY_ROLE[curState.activeRole]].pendingDuplicateGroupId !== null;
 
   if (res.ok) {
     if (res.tone === 'timsort') audio.playTimsort();
@@ -82,13 +83,246 @@ function applyResult(
 
   hud.showToast(res, forceToast || phaseChanged);
   hud.render(engine);
-  sceneManager.syncFromEngine(engine, allowAutoFocus && res.ok);
+  sceneManager.syncFromEngine(engine, allowAutoFocus && res.ok, false, res.ok ? choreography : null);
+}
 
-  if (suppressPackets || phaseChanged || res.tone === 'duplicate' || hasPostIt || activeDeskHasPendingDup) {
-    sceneManager.clearAnimations();
-  } else if (res.events.length > 0) {
-    sceneManager.triggerEvents(res.events);
+// =========================================================================
+// ACCIONES INTERACTIVAS CON COREOGRAFÍA FÍSICA REALISTA (CAMINAR -> AGARRAR / DEPOSITAR)
+// =========================================================================
+
+function runTagSemaforo(target: SemaforoTarget): void {
+  const actorRole = engine.getState().activeRole;
+  const targetId = target === 'ROJO' ? 'CAJA_PISO_1' : target === 'AMARILLO' ? '2021' : 'E3-F2';
+  const accentHex = target === 'ROJO' ? '#dc2626' : target === 'AMARILLO' ? '#eab308' : '#16a34a';
+  const res = engine.tagSemaforoZone(target);
+  applyResult(res, true, {
+    kind: 'TAG_SEMAFORO',
+    actorRole,
+    targetId,
+    heldMode: 'tape',
+    accentHex
+  });
+}
+
+function runPickRedSource(sourceId: string): void {
+  const actorRole = engine.getState().activeRole;
+  const srcBefore = engine.getState().redSources[sourceId];
+  const targetId = srcBefore?.cubicleCode ?? sourceId;
+  const res = engine.pickFromRedSource(sourceId);
+  if (!res.ok) {
+    applyResult(res, false, null);
+    return;
   }
+
+  const hand = engine.getState().mapHand;
+  let heldMode: 'sheet' | 'stack' = 'sheet';
+  let sheetTitle = '';
+  let sheetSubtitle = '';
+  let accentHex: string | null = '#292524';
+
+  if (hand.kind === 'SINGLE_SHEET') {
+    const s = engine.getState().sheets[hand.sheetId];
+    sheetTitle = s.yearDisplay;
+    sheetSubtitle = `FOLIO #${String(s.folioNumber).padStart(3, '0')}`;
+    accentHex = s.isRare ? '#ea580c' : '#292524';
+  } else if (hand.kind === 'TIMSORT_BLOCK') {
+    if (hand.intruderIds.length > 0) {
+      const intr = engine.getState().sheets[hand.intruderIds[0]];
+      heldMode = 'sheet';
+      sheetTitle = intr.yearDisplay;
+      sheetSubtitle = `COLADO #${String(intr.folioNumber).padStart(3, '0')}`;
+      accentHex = '#0f766e';
+    } else {
+      heldMode = 'stack';
+      sheetTitle = String(hand.majorityYear);
+      sheetSubtitle = `TIMSORT ×${hand.bulkSheetIds.length}`;
+      accentHex = '#0f766e';
+    }
+  }
+
+  applyResult(res, true, {
+    kind: 'PICK_MAP',
+    actorRole,
+    targetId,
+    heldMode,
+    accentHex,
+    sheetTitle,
+    sheetSubtitle
+  });
+}
+
+function runDepositYellow(key: YellowBoxKey): void {
+  const before = engine.getState();
+  const actorRole = before.activeRole;
+  const hand = before.mapHand;
+  let heldMode: 'sheet' | 'stack' = 'sheet';
+  let movedCount = 1;
+  let sheetTitle = key === 'RARAS' ? '! RARAS' : key;
+  let sheetSubtitle = 'FOLIO';
+  let accentHex: string | null = key === 'RARAS' ? '#ea580c' : '#292524';
+
+  if (hand.kind === 'SINGLE_SHEET') {
+    const s = before.sheets[hand.sheetId];
+    sheetTitle = s.yearDisplay;
+    sheetSubtitle = `FOLIO #${String(s.folioNumber).padStart(3, '0')}`;
+  } else if (hand.kind === 'TIMSORT_BLOCK') {
+    const idx = hand.extractedIntruderIds.length;
+    if (idx < hand.intruderIds.length) {
+      const intr = before.sheets[hand.intruderIds[idx]];
+      heldMode = 'sheet';
+      movedCount = 1;
+      sheetTitle = intr.yearDisplay;
+      sheetSubtitle = `COLADO #${String(intr.folioNumber).padStart(3, '0')}`;
+      accentHex = '#0f766e';
+    } else {
+      heldMode = 'stack';
+      movedCount = hand.bulkSheetIds.length;
+      sheetTitle = String(hand.majorityYear);
+      sheetSubtitle = `TIMSORT ×${movedCount}`;
+      accentHex = '#0f766e';
+    }
+  }
+
+  const res = engine.depositMapToYellowBox(key);
+  const phaseChanged = engine.getState().phase !== 'PASO_1A_MAP';
+  applyResult(
+    res,
+    true,
+    res.ok && !phaseChanged
+      ? {
+          kind: 'DEPOSIT_YELLOW',
+          actorRole,
+          targetId: key,
+          heldMode,
+          accentHex,
+          sheetTitle,
+          sheetSubtitle,
+          deferredTargetId: key,
+          deferredCount: movedCount
+        }
+      : null
+  );
+}
+
+function runReduceTurno(turno: TurnoId): void {
+  const actorRole = engine.getState().activeRole;
+  const deskId = DESK_BY_ROLE[actorRole];
+  const prompt = engine.getCurrentReducePrompt(deskId);
+  const tInfo = TURNOS[turno];
+  const res = engine.reduceSortByTurno(turno);
+  applyResult(
+    res,
+    true,
+    res.ok
+      ? {
+          kind: 'REDUCE_TURNO',
+          actorRole,
+          targetId: `${deskId}_T${turno}`,
+          heldMode: 'sheet',
+          accentHex: tInfo.colorHex,
+          sheetTitle: prompt ? String(prompt.year) : '',
+          sheetSubtitle: tInfo.shortLabel
+        }
+      : null
+  );
+}
+
+function runReduceMonth(): void {
+  const actorRole = engine.getState().activeRole;
+  const deskId = DESK_BY_ROLE[actorRole];
+  const prompt = engine.getCurrentReducePrompt(deskId);
+  const tInfo = prompt?.activeTurno ? TURNOS[prompt.activeTurno] : null;
+  const res = engine.reduceSplitByMonth();
+  applyResult(
+    res,
+    true,
+    res.ok
+      ? {
+          kind: 'REDUCE_MES',
+          actorRole,
+          targetId: `${deskId}_MES`,
+          heldMode: 'stack',
+          accentHex: tInfo?.colorHex ?? null
+        }
+      : null
+  );
+}
+
+function runResolveDuplicate(action: 'FLAG_POST_IT' | 'DISCARD_ONE' | 'MERGE'): void {
+  const actorRole = engine.getState().activeRole;
+  const deskId = DESK_BY_ROLE[actorRole];
+  const res = engine.resolveDuplicateAction(action);
+  applyResult(
+    res,
+    false,
+    res.ok && action === 'FLAG_POST_IT'
+      ? {
+          kind: 'APPLY_POST_IT',
+          actorRole,
+          targetId: `${deskId}_MES`,
+          heldMode: 'postit',
+          accentHex: '#dc2626'
+        }
+      : null
+  );
+}
+
+function runAddCardstock(): void {
+  const actorRole = engine.getState().activeRole;
+  const deskId = DESK_BY_ROLE[actorRole];
+  const prompt = engine.getCurrentReducePrompt(deskId);
+  const colorHex = prompt?.activeTurno ? TURNOS[prompt.activeTurno].colorHex : '#facc15';
+  const res = engine.addTurnoCardstock();
+  applyResult(
+    res,
+    true,
+    res.ok
+      ? {
+          kind: 'INSERT_CARDSTOCK',
+          actorRole,
+          targetId: `${deskId}_MES`,
+          heldMode: 'cardstock',
+          accentHex: colorHex
+        }
+      : null
+  );
+}
+
+function runSealCubicle(cubicleCode: string): void {
+  const actorRole = engine.getState().activeRole;
+  const prompt = engine.getCurrentReducePrompt(DESK_BY_ROLE[actorRole]);
+  const colorHex = prompt?.activeTurno ? TURNOS[prompt.activeTurno].colorHex : '#16a34a';
+  const res = engine.sealBundleInGreenCubicle(cubicleCode);
+  applyResult(
+    res,
+    true,
+    res.ok
+      ? {
+          kind: 'SEAL_CUBICLE',
+          actorRole,
+          targetId: cubicleCode,
+          heldMode: 'stack',
+          accentHex: colorHex
+        }
+      : null
+  );
+}
+
+function runSealRaras(cubicleCode = RARAS_REVIEW_CUBICLE): void {
+  const res = engine.sealRarasForReview(cubicleCode);
+  applyResult(
+    res,
+    true,
+    res.ok
+      ? {
+          kind: 'SEAL_RARAS',
+          actorRole: 'C',
+          targetId: cubicleCode,
+          heldMode: 'stack',
+          accentHex: '#d97706'
+        }
+      : null
+  );
 }
 
 /** Traduce cualquier clic 3D (incluidos avatares y tableros) sin dejar nunca al jugador atascado */
@@ -96,7 +330,6 @@ function handle3DInteract(data: InteractiveUserData): void {
   const state = engine.getState();
   const objective = engine.getCurrentObjective();
 
-  // Clic sobre un avatar (Orlando / Felix / José): orientar hacia el marcador brillante
   if (data.interactiveType === 'AVATAR') {
     const activeInfo = ROLES[state.activeRole];
     sceneManager.triggerBeaconFlare();
@@ -115,7 +348,7 @@ function handle3DInteract(data: InteractiveUserData): void {
   // PASO 0: SEMÁFORO DE ZONAS
   if (state.phase === 'PASO_0_SEMAFORO') {
     if (data.interactiveType === 'RED_SOURCE') {
-      applyResult(engine.tagSemaforoZone('ROJO'));
+      runTagSemaforo('ROJO');
       return;
     }
     if (
@@ -124,12 +357,12 @@ function handle3DInteract(data: InteractiveUserData): void {
       data.interactiveType === 'DESK_TURNO_PAD' ||
       data.interactiveType === 'DESK_MONTH_RACK'
     ) {
-      applyResult(engine.tagSemaforoZone('AMARILLO'));
+      runTagSemaforo('AMARILLO');
       return;
     }
     if (data.interactiveType === 'CUBICLE') {
       const cub = state.cubicles[data.id];
-      applyResult(engine.tagSemaforoZone(cub.initialEmpty ? 'VERDE' : 'ROJO'));
+      runTagSemaforo(cub.initialEmpty ? 'VERDE' : 'ROJO');
       return;
     }
     return;
@@ -138,11 +371,11 @@ function handle3DInteract(data: InteractiveUserData): void {
   // PASO 1A: FASE MAP
   if (state.phase === 'PASO_1A_MAP') {
     if (data.interactiveType === 'RED_SOURCE') {
-      applyResult(engine.pickFromRedSource(data.id));
+      runPickRedSource(data.id);
       return;
     }
     if (data.interactiveType === 'YELLOW_BOX') {
-      applyResult(engine.depositMapToYellowBox(data.id as YellowBoxKey));
+      runDepositYellow(data.id as YellowBoxKey);
       return;
     }
     if (data.interactiveType === 'CUBICLE') {
@@ -153,11 +386,11 @@ function handle3DInteract(data: InteractiveUserData): void {
           state.redSources[sid].sheetIds.length > 0
       );
       if (redSourceId) {
-        applyResult(engine.pickFromRedSource(redSourceId));
+        runPickRedSource(redSourceId);
         return;
       }
       if (cub.zone === 'GREEN' && state.mapHand.kind !== 'NONE') {
-        applyResult(engine.attemptDropRedIntoGreenCubicle(data.id), false);
+        applyResult(engine.attemptDropRedIntoGreenCubicle(data.id), false, null);
         return;
       }
       sceneManager.triggerBeaconFlare();
@@ -197,11 +430,12 @@ function handle3DInteract(data: InteractiveUserData): void {
             feedback: `Turno de ${ROLES[state.activeRole].shortName} en ${activeDeskId.replace('_', ' ')}.`,
             events: []
           },
-          false
+          false,
+          null
         );
         return;
       }
-      applyResult(engine.reduceSortByTurno(data.turno));
+      runReduceTurno(data.turno);
       return;
     }
 
@@ -214,7 +448,8 @@ function handle3DInteract(data: InteractiveUserData): void {
             feedback: `Ahora trabaja ${ROLES[state.activeRole].shortName} en ${activeDeskId.replace('_', ' ')}.`,
             events: []
           },
-          false
+          false,
+          null
         );
         return;
       }
@@ -234,11 +469,11 @@ function handle3DInteract(data: InteractiveUserData): void {
       }
       if (prompt?.microStep === 'MICRO_3_SELLAR') {
         if (prompt.duplicatePair.length > 0) {
-          applyResult(engine.resolveDuplicateAction('FLAG_POST_IT'), false);
+          runResolveDuplicate('FLAG_POST_IT');
           return;
         }
         if (!prompt.cardstockAdded) {
-          applyResult(engine.addTurnoCardstock(), true);
+          runAddCardstock();
           return;
         }
         sceneManager.triggerBeaconFlare();
@@ -253,12 +488,12 @@ function handle3DInteract(data: InteractiveUserData): void {
         );
         return;
       }
-      applyResult(engine.reduceSplitByMonth());
+      runReduceMonth();
       return;
     }
 
     if (data.interactiveType === 'CUBICLE') {
-      applyResult(engine.sealBundleInGreenCubicle(data.id));
+      runSealCubicle(data.id);
       return;
     }
 
@@ -278,7 +513,7 @@ function handle3DInteract(data: InteractiveUserData): void {
   // PASO FINAL: ! RARAS
   if (state.phase === 'PASO_FINAL_RARAS') {
     if (data.interactiveType === 'CUBICLE') {
-      applyResult(engine.sealRarasForReview(data.id));
+      runSealRaras(data.id);
       return;
     }
     sceneManager.triggerBeaconFlare();
@@ -308,19 +543,19 @@ let currentSettings: UserSettings = { ...initialSettings };
 
 const hud = new HudController(
   {
-    onTagSemaforo: (target) => applyResult(engine.tagSemaforoZone(target)),
-    onPickRedSource: (sourceId) => applyResult(engine.pickFromRedSource(sourceId)),
-    onCancelHand: () => applyResult(engine.cancelMapHand(), false),
-    onDepositYellow: (key) => applyResult(engine.depositMapToYellowBox(key)),
-    onTryRedToGreen: (code) => applyResult(engine.attemptDropRedIntoGreenCubicle(code), false),
-    onReduceTurno: (turno) => applyResult(engine.reduceSortByTurno(turno)),
-    onReduceMonth: () => applyResult(engine.reduceSplitByMonth()),
-    onResolveDuplicate: (action) => applyResult(engine.resolveDuplicateAction(action), false),
-    onAddCardstock: () => applyResult(engine.addTurnoCardstock(), true),
-    onSealCubicle: (code) => applyResult(engine.sealBundleInGreenCubicle(code)),
-    onSealRaras: () => applyResult(engine.sealRarasForReview(RARAS_REVIEW_CUBICLE)),
-    onFastRound: () => applyResult(engine.fastForwardOneRound(true)),
-    onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, true, true),
+    onTagSemaforo: (target) => runTagSemaforo(target),
+    onPickRedSource: (sourceId) => runPickRedSource(sourceId),
+    onCancelHand: () => applyResult(engine.cancelMapHand(), false, null),
+    onDepositYellow: (key) => runDepositYellow(key),
+    onTryRedToGreen: (code) => applyResult(engine.attemptDropRedIntoGreenCubicle(code), false, null),
+    onReduceTurno: (turno) => runReduceTurno(turno),
+    onReduceMonth: () => runReduceMonth(),
+    onResolveDuplicate: (action) => runResolveDuplicate(action),
+    onAddCardstock: () => runAddCardstock(),
+    onSealCubicle: (code) => runSealCubicle(code),
+    onSealRaras: () => runSealRaras(RARAS_REVIEW_CUBICLE),
+    onFastRound: () => applyResult(engine.fastForwardOneRound(true), true, null),
+    onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, null, true),
     onReset: (newRandomSeed) => {
       const nextSeed = newRandomSeed ? Math.floor(Date.now() % 1000000) : 202611;
       engine.reset(nextSeed);
@@ -328,7 +563,7 @@ const hud = new HudController(
       sceneManager.resetAvatarsToInitial();
       hud.render(engine);
       setPovMode(currentSettings.defaultPov);
-      sceneManager.syncFromEngine(engine, true, true);
+      sceneManager.syncFromEngine(engine, true, true, null);
       hud.showToast(
         {
           ok: true,
@@ -370,7 +605,7 @@ sceneManager.setGraphicsQuality(initialSettings.graphicsQuality);
 hud.setActivePovButton(initialSettings.defaultPov);
 hud.render(engine);
 sceneManager.setPovMode(initialSettings.defaultPov, engine);
-sceneManager.syncFromEngine(engine, true, true);
+sceneManager.syncFromEngine(engine, true, true, null);
 
 // Utilidad de inspección y pruebas 3D automatizadas
 (window as unknown as Record<string, unknown>).__ARCHIVE_SIM__ = {
@@ -385,6 +620,7 @@ sceneManager.syncFromEngine(engine, true, true);
   setGraphicsQuality: (q: GraphicsQuality) => setGraphicsQuality(q),
   setDebugCameraView: (pos: [number, number, number], target: [number, number, number]) =>
     sceneManager.setDebugCameraView(pos, target),
+  getChoreographyState: () => sceneManager.getChoreographyState(),
   isBeaconVisible: () => sceneManager.isBeaconVisible(),
   isIdleHintActive: () => hud.isIdleHintActive(),
   getActiveHintButtonKey: () => hud.getActiveHintButtonKey(),

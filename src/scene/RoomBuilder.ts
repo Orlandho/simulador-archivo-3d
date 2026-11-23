@@ -1014,10 +1014,10 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
       g.add(padMesh);
 
       const padHitMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.3, 0.18, 0.34),
+        new THREE.BoxGeometry(0.3, 0.085, 0.34),
         new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
       );
-      padHitMesh.position.set(px, deskH + 0.1, pz);
+      padHitMesh.position.set(px, deskH + 0.065, pz);
       const userData: InteractiveUserData = {
         interactiveType: 'DESK_TURNO_PAD',
         id: `${deskId}_T${t}`,
@@ -1055,10 +1055,10 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
     g.add(monthRackMesh);
 
     const monthHitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(1.48, 0.24, 0.34),
+      new THREE.BoxGeometry(1.48, 0.075, 0.32),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
     );
-    monthHitMesh.position.set(0.12, deskH + 0.13, 0.24);
+    monthHitMesh.position.set(0.12, deskH + 0.055, 0.24);
     const monthUserData: InteractiveUserData = {
       interactiveType: 'DESK_MONTH_RACK',
       id: `${deskId}_MES`,
