@@ -1,0 +1,65 @@
+name: Build & Verify Desktop App (Windows + macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-and-verify:
+    name: Build & Test (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows 10/11 (x64)
+            dist_cmd: npm run dist:win
+            artifact_name: Simulador-Archivo-3D-Windows-x64
+            artifact_paths: |
+              release/*.exe
+          - os: macos-latest
+            label: macOS Apple Silicon + Intel (Universal)
+            dist_cmd: npm run dist:mac
+            artifact_name: Simulador-Archivo-3D-macOS-Universal
+            artifact_paths: |
+              release/*.dmg
+              release/*.zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests (Vitest)
+        run: npm test
+
+      - name: Build web bundle (TypeScript + Vite)
+        run: npm run build
+
+      - name: Verify cross-platform Electron configuration
+        run: npm run check:compat
+
+      - name: Package Electron desktop app
+        run: ${{ matrix.dist_cmd }}
+
+      - name: Run real Electron packaged app E2E test
+        run: npm run test:electron:packaged
+
+      - name: Upload desktop installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_paths }}
+          if-no-files-found: error

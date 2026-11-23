@@ -526,7 +526,7 @@ body,
 .action-btn.idle-hint-active::after {
   content: '👆 Aquí';
   position: absolute;
-  top: -24px;
+  top: -25px;
   left: 50%;
   transform: translateX(-50%);
   background: #facc15;
@@ -538,17 +538,21 @@ body,
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   white-space: nowrap;
   pointer-events: none;
+  animation: idleBadgePulse 1.05s ease-in-out infinite;
 }
 
 @keyframes idleHintGlow {
   0%, 100% {
-    transform: translateY(0) scale(1);
-    box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.82), 0 0 18px rgba(250, 204, 21, 0.65);
+    box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.78), 0 0 18px rgba(250, 204, 21, 0.62);
   }
   50% {
-    transform: translateY(-3px) scale(1.04);
-    box-shadow: 0 0 0 5px rgba(254, 240, 138, 0.95), 0 0 30px rgba(250, 204, 21, 0.95);
+    box-shadow: 0 0 0 5px rgba(254, 240, 138, 0.98), 0 0 32px rgba(250, 204, 21, 0.95);
   }
+}
+
+@keyframes idleBadgePulse {
+  0%, 100% { transform: translateX(-50%) translateY(0); }
+  50% { transform: translateX(-50%) translateY(-3px); }
 }
 
 .speed-dock {

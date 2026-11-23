@@ -1,6 +1,7 @@
 # Dependencias y artefactos generados
 node_modules/
 dist/
+release/
 tests/screenshots/
 
 # Logs y temporales
