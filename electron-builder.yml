@@ -40,6 +40,7 @@ nsis:
 mac:
   icon: build/icon.png
   category: public.app-category.education
+  artifactName: Simulador-Archivo-3D-macOS-Universal-${version}.${ext}
   hardenedRuntime: false
   identity: null
   target:

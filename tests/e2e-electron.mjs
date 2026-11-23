@@ -13,12 +13,22 @@ function resolvePackagedExecutable() {
     return path.join(projectDir, 'release', 'win-unpacked', 'Simulador Archivo 3D.exe');
   }
   if (process.platform === 'darwin') {
+    const releaseDir = path.join(projectDir, 'release');
     const candidates = [
-      path.join(projectDir, 'release', 'mac-universal', 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D'),
-      path.join(projectDir, 'release', 'mac-arm64', 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D'),
-      path.join(projectDir, 'release', 'mac', 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D')
+      path.join(releaseDir, 'mac-universal', 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D'),
+      path.join(releaseDir, 'mac-arm64', 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D'),
+      path.join(releaseDir, 'mac', 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D')
     ];
-    return candidates.find((p) => fs.existsSync(p)) ?? candidates[0];
+    const direct = candidates.find((p) => fs.existsSync(p));
+    if (direct) return direct;
+    if (fs.existsSync(releaseDir)) {
+      for (const entry of fs.readdirSync(releaseDir)) {
+        if (entry.includes('-temp')) continue;
+        const probe = path.join(releaseDir, entry, 'Simulador Archivo 3D.app', 'Contents', 'MacOS', 'Simulador Archivo 3D');
+        if (fs.existsSync(probe)) return probe;
+      }
+    }
+    return candidates[0];
   }
   return path.join(projectDir, 'release', 'linux-unpacked', 'simulador-archivo-3d');
 }

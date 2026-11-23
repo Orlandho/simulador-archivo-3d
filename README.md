@@ -8,6 +8,12 @@ Aplicación de escritorio **Electron** (Windows 10/11 y macOS) y versión web of
 
 > **Privacidad:** Todas las carátulas (`FOLIO #001..#100`, `EXP-...`) son ficticias y genéricas. No contiene nombres reales de pacientes ni reproduce la plantilla real de historia clínica. 100 % offline (`connect-src 'none'`).
 
+## Descargas directas en GitHub (Releases)
+
+Los ejecutables de escritorio superan el límite estándar de `100 MiB` de Git (`106–118 MiB`), por lo que se distribuyen siguiendo el estándar oficial en **GitHub Releases** (hasta `2 GiB` por archivo, sin inflar el historial Git):
+
+- 👉 **[Descargar instaladores y ejecutables (Windows 10/11 + macOS Universal)](https://github.com/Orlandho/simulador-archivo-3d/releases/latest)**
+
 ## Cómo abrirlo como cualquier programa de escritorio
 
 ### Windows 10 y Windows 11 (`x64`)

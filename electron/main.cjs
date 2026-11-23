@@ -187,7 +187,9 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
-  app.setAppUserModelId('com.orlandho.simuladorarchivo3d');
+  if (process.platform === 'win32') {
+    app.setAppUserModelId('com.orlandho.simuladorarchivo3d');
+  }
   configureSessionSecurity();
   buildAppMenu();
   createMainWindow();

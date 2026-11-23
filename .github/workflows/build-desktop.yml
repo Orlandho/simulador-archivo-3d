@@ -1,10 +1,13 @@
-name: Build & Verify Desktop App (Windows + macOS)
+name: Build & Release Desktop App (Windows + macOS)
 
 on:
   workflow_dispatch:
   push:
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-and-verify:
@@ -20,14 +23,15 @@ jobs:
             dist_cmd: npm run dist:win
             artifact_name: Simulador-Archivo-3D-Windows-x64
             artifact_paths: |
-              release/*.exe
+              release/Simulador-Archivo-3D-*.exe
+              dist/index.html
           - os: macos-latest
             label: macOS Apple Silicon + Intel (Universal)
             dist_cmd: npm run dist:mac
             artifact_name: Simulador-Archivo-3D-macOS-Universal
             artifact_paths: |
-              release/*.dmg
-              release/*.zip
+              release/Simulador-Archivo-3D-*.dmg
+              release/Simulador-Archivo-3D-*.zip
 
     steps:
       - name: Checkout repository
@@ -63,3 +67,59 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_paths }}
           if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release (Win + macOS)
+    needs: [build-and-verify]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Windows & macOS verified installers
+        uses: actions/download-artifact@v4
+        with:
+          path: raw-assets
+          merge-multiple: true
+
+      - name: Flatten release assets and generate SHA256SUMS
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find raw-assets -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \) -exec cp {} release-assets/ \;
+          HTML_FILE=$(find raw-assets -type f -name 'index.html' | head -n 1)
+          if [ -n "$HTML_FILE" ]; then
+            cp "$HTML_FILE" "release-assets/Simulador-Archivo-3D-Web-Offline-${GITHUB_REF_NAME#v}.html"
+          fi
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          ls -lh
+
+      - name: Create or update GitHub Release with all binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          REPO="${GITHUB_REPOSITORY}"
+          cat <<'EOF' > release-notes.md
+          ## Simulador 3D · Ordenamiento Físico Paralelo (`A → B → C`)
+
+          Instaladores y ejecutables verificados automáticamente en **Windows 10/11** y **macOS (Universal: Apple Silicon M1–M4 + Intel)**:
+
+          - **Windows 10 / 11 (portable, doble clic sin instalar):** `Simulador-Archivo-3D-Portable-Win-*.exe`
+          - **Windows 10 / 11 (instalador clásico con accesos directos):** `Simulador-Archivo-3D-Setup-Win-*.exe`
+          - **macOS / Apple OS (Universal `.dmg`):** `Simulador-Archivo-3D-macOS-Universal-*.dmg`
+          - **macOS / Apple OS (Universal `.zip`):** `Simulador-Archivo-3D-macOS-Universal-*.zip`
+          - **Versión web offline de 1 archivo:** `Simulador-Archivo-3D-Web-Offline-*.html`
+          - **Integridad:** `SHA256SUMS.txt`
+
+          > **Nota (sin certificado comercial de firma):** En Windows SmartScreen pulsa *Más información → Ejecutar de todas formas*; en macOS la primera vez haz clic derecho → *Abrir*.
+          EOF
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* -R "$REPO" --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              -R "$REPO" \
+              --title "Simulador Archivo 3D $TAG (Windows 10/11 + macOS)" \
+              --notes-file release-notes.md
+          fi
