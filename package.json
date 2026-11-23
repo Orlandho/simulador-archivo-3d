@@ -1,21 +1,32 @@
 {
   "name": "simulador-archivo-3d",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Simulador 3D por turnos (A -> B -> C) para aprender el ordenamiento fisico paralelo del cuarto de archivo",
+  "author": "Orlando Dorival",
+  "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "icons": "node scripts/generate-icons.mjs",
+    "electron:start": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:mac": "npm run build && electron-builder --mac --universal",
+    "check:compat": "node tests/check-cross-platform.mjs",
+    "test:electron": "node tests/e2e-electron.mjs",
+    "test:electron:packaged": "node tests/e2e-electron.mjs --packaged"
   },
   "dependencies": {
     "three": "0.187.0"
   },
   "devDependencies": {
     "@types/three": "0.187.0",
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
     "playwright-core": "1.65.1",
     "typescript": "5.9.3",
     "vite": "8.3.8",

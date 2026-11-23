@@ -1,0 +1,55 @@
+appId: com.orlandho.simuladorarchivo3d
+productName: Simulador Archivo 3D
+copyright: Copyright © 2026 Orlando Dorival
+
+directories:
+  buildResources: build
+  output: release
+
+asar: true
+
+files:
+  - dist/index.html
+  - electron/**/*
+  - build/icon.png
+  - package.json
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+    - target: nsis
+      arch:
+        - x64
+
+portable:
+  artifactName: Simulador-Archivo-3D-Portable-Win-${version}.${ext}
+
+nsis:
+  artifactName: Simulador-Archivo-3D-Setup-Win-${version}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Simulador Archivo 3D
+  deleteAppDataOnUninstall: false
+
+mac:
+  icon: build/icon.png
+  category: public.app-category.education
+  hardenedRuntime: false
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+
+dmg:
+  artifactName: Simulador-Archivo-3D-macOS-Universal-${version}.${ext}
+  title: Simulador Archivo 3D
