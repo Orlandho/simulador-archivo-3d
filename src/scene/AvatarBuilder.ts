@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { ROLES } from '../game/constants';
 import type { RoleId } from '../game/types';
 import type { InteractiveUserData } from './RoomBuilder';
-import { createContactShadowTexture, createLabelTexture } from './Textures';
+import { createContactShadowTexture, createLabelTexture, createPostItTexture } from './Textures';
+
+export type HeldVisualMode = 'none' | 'sheet' | 'stack' | 'postit' | 'cardstock' | 'tape';
 
 export interface AvatarVisual {
   role: RoleId;
   group: THREE.Group;
   bodyGroup: THREE.Group;
+  torsoPivot: THREE.Group;
   headGroup: THREE.Group;
   leftLegPivot: THREE.Group;
   rightLegPivot: THREE.Group;
@@ -15,18 +18,29 @@ export interface AvatarVisual {
   rightArmPivot: THREE.Group;
   leftForearmPivot: THREE.Group;
   rightForearmPivot: THREE.Group;
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
+  heldItemGroup: THREE.Group;
   heldSingleSheet: THREE.Mesh;
   heldStackMesh: THREE.Mesh;
+  heldStackCardstock: THREE.Mesh;
+  heldStackCardstockMat: THREE.MeshStandardMaterial;
+  heldCardstockSheet: THREE.Mesh;
+  heldCardstockSheetMat: THREE.MeshStandardMaterial;
+  heldPostItMesh: THREE.Mesh;
+  heldTapeMesh: THREE.Mesh;
+  heldTapeMat: THREE.MeshStandardMaterial;
   nameSprite: THREE.Sprite;
   haloMesh: THREE.Mesh;
   haloMat: THREE.MeshBasicMaterial;
   targetPos: THREE.Vector3;
   waypoints: THREE.Vector3[];
   walkPhase: number;
-  holdingMode: 'none' | 'sheet' | 'stack';
+  holdingMode: HeldVisualMode;
+  heldAccentHex: string | null;
 }
 
-interface CharacterAppearance {
+export interface CharacterAppearance {
   skinHex: number;
   hairHex: number;
   shirtHex: number;
@@ -36,7 +50,7 @@ interface CharacterAppearance {
   hairStyle: 'parted' | 'textured' | 'combed';
 }
 
-const CHARACTER_APPEARANCE: Record<RoleId, CharacterAppearance> = {
+export const CHARACTER_APPEARANCE: Record<RoleId, CharacterAppearance> = {
   A: {
     // Orlando Dorival
     skinHex: 0xe0ac86,
@@ -70,7 +84,7 @@ const CHARACTER_APPEARANCE: Record<RoleId, CharacterAppearance> = {
 };
 
 /** Construye una mano articulada realista con palma, pulgar opuesto y 4 dedos graduados */
-function buildHandWithFingers(
+export function buildHandWithFingers(
   side: -1 | 1,
   skinMat: THREE.MeshStandardMaterial
 ): THREE.Group {
@@ -134,7 +148,7 @@ function buildHandWithFingers(
   return hand;
 }
 
-/** Construye un personaje humano creíble con ojos, rasgos faciales, ropa, manos y dedos */
+/** Construye un personaje humano creíble con torso articulado, ojos, rasgos faciales, ropa, manos y 5 dedos */
 export function buildHumanAvatar(
   roleId: RoleId,
   initialPos: THREE.Vector3,
@@ -197,7 +211,6 @@ export function buildHumanAvatar(
     shin.castShadow = true;
     legPivot.add(shin);
 
-    // Zapato anatómico con puntera redondeada y suela clara
     const shoeUpper = new THREE.Mesh(new THREE.BoxGeometry(0.106, 0.062, 0.16), shoeMat);
     shoeUpper.position.set(0, -0.712, 0.012);
     shoeUpper.castShadow = true;
@@ -220,7 +233,7 @@ export function buildHumanAvatar(
   bodyGroup.add(leftLegPivot, rightLegPivot);
 
   // -------------------------------------------------------------------------
-  // PELVIS ANATÓMICA, CINTURÓN AJUSTADO, TORSO CON CUELLO POLO Y FOTOCHECK
+  // PELVIS Y CINTURÓN FIJOS EN CADERA + TORSO ARTICULADO (torsoPivot en y = 0.85)
   // -------------------------------------------------------------------------
   const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.152, 0.15, 16), pantsMat);
   pelvis.scale.set(1.06, 1, 0.65);
@@ -237,65 +250,63 @@ export function buildHumanAvatar(
   buckle.position.set(0, 0.86, 0.105);
   bodyGroup.add(buckle);
 
-  // Torso anatómico (más ancho en hombros, ligeramente entallado en cintura)
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.set(0, 0.85, 0);
+  bodyGroup.add(torsoPivot);
+
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.156, 0.44, 16), shirtMat);
   torso.scale.set(1.06, 1, 0.64);
-  torso.position.set(0, 1.09, 0);
+  torso.position.set(0, 0.24, 0);
   torso.castShadow = true;
-  bodyGroup.add(torso);
+  torsoPivot.add(torso);
 
-  // Hombros redondeados
   const shoulders = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.28, 8, 12), shirtMat);
   shoulders.rotation.z = Math.PI / 2;
   shoulders.scale.set(1, 1, 0.78);
-  shoulders.position.set(0, 1.285, 0);
+  shoulders.position.set(0, 0.435, 0);
   shoulders.castShadow = true;
-  bodyGroup.add(shoulders);
+  torsoPivot.add(shoulders);
 
-  // Cuello del polo + tapeta sutil
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.088, 0.048, 14), collarMat);
-  collar.position.set(0, 1.335, 0);
-  bodyGroup.add(collar);
+  collar.position.set(0, 0.485, 0);
+  torsoPivot.add(collar);
 
   const placket = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.14, 0.014), collarMat);
-  placket.position.set(0, 1.23, 0.116);
-  bodyGroup.add(placket);
+  placket.position.set(0, 0.38, 0.116);
+  torsoPivot.add(placket);
 
-  // Credencial de equipo colgada al pecho
   const lanyardStrap = new THREE.Mesh(
     new THREE.TorusGeometry(0.095, 0.007, 6, 16, Math.PI),
     new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 })
   );
-  lanyardStrap.position.set(0, 1.27, 0.072);
+  lanyardStrap.position.set(0, 0.42, 0.072);
   lanyardStrap.rotation.x = 0.42;
   lanyardStrap.rotation.z = Math.PI;
-  bodyGroup.add(lanyardStrap);
+  torsoPivot.add(lanyardStrap);
 
   const badgeCard = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.084, 0.008), whiteMat);
-  badgeCard.position.set(0, 1.11, 0.124);
-  bodyGroup.add(badgeCard);
+  badgeCard.position.set(0, 0.26, 0.124);
+  torsoPivot.add(badgeCard);
   const badgeBand = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.022, 0.009), shirtMat);
-  badgeBand.position.set(0, 1.14, 0.125);
-  bodyGroup.add(badgeBand);
+  badgeBand.position.set(0, 0.29, 0.125);
+  torsoPivot.add(badgeBand);
 
   // -------------------------------------------------------------------------
-  // CUELLO, CABEZA, OREJAS, OJOS REALISTAS, CEJAS, NARIZ Y CABELLO
+  // CUELLO, CABEZA, OREJAS, OJOS DETALLADOS, CEJAS, NARIZ Y CABELLO
   // -------------------------------------------------------------------------
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.09, 12), skinMat);
-  neck.position.set(0, 1.385, 0);
-  bodyGroup.add(neck);
+  neck.position.set(0, 0.535, 0);
+  torsoPivot.add(neck);
 
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 1.525, 0);
-  bodyGroup.add(headGroup);
+  headGroup.position.set(0, 0.675, 0);
+  torsoPivot.add(headGroup);
 
-  // Cráneo ligeramente ovalado
   const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.132, 20, 18), skinMat);
   cranium.scale.set(0.94, 1.08, 0.98);
   cranium.castShadow = true;
   headGroup.add(cranium);
 
-  // Orejas
   for (const side of [-1, 1] as const) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), skinMat);
     ear.scale.set(0.45, 1.1, 0.72);
@@ -303,13 +314,11 @@ export function buildHumanAvatar(
     headGroup.add(ear);
   }
 
-  // Nariz sutil
   const nose = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.038, 8), skinMat);
   nose.rotation.x = Math.PI / 2;
   nose.position.set(0, -0.012, 0.132);
   headGroup.add(nose);
 
-  // Ojos detallados (esclerótica blanca + iris + pupila + brillo especular + ceja)
   for (const side of [-1, 1] as const) {
     const eyeGroup = new THREE.Group();
     eyeGroup.position.set(side * 0.044, 0.016, 0.114);
@@ -334,14 +343,12 @@ export function buildHumanAvatar(
 
     headGroup.add(eyeGroup);
 
-    // Ceja limpia
     const brow = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.009, 0.012), hairMat);
     brow.position.set(side * 0.044, 0.044, 0.12);
     brow.rotation.z = side * -0.08;
     headGroup.add(brow);
   }
 
-  // Boca sutil y natural
   const mouth = new THREE.Mesh(
     new THREE.BoxGeometry(0.042, 0.006, 0.008),
     new THREE.MeshStandardMaterial({ color: 0x9a5b48, roughness: 0.7 })
@@ -349,7 +356,6 @@ export function buildHumanAvatar(
   mouth.position.set(0, -0.056, 0.12);
   headGroup.add(mouth);
 
-  // Lentes delgados para José Sócola (Líder)
   if (app.hasGlasses) {
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.3, metalness: 0.5 });
     for (const side of [-1, 1] as const) {
@@ -365,7 +371,6 @@ export function buildHumanAvatar(
     headGroup.add(bridge);
   }
 
-  // Peinado esculpido orgánico y ceñido al cráneo (despeja la frente y cejas por completo)
   const hairCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.138, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.43),
     hairMat
@@ -374,7 +379,6 @@ export function buildHumanAvatar(
   hairCap.position.set(0, 0.018, -0.012);
   headGroup.add(hairCap);
 
-  // Nuca redondeada que cubre la parte posterior sin invadir los ojos
   const hairBackDome = new THREE.Mesh(new THREE.SphereGeometry(0.131, 18, 14), hairMat);
   hairBackDome.scale.set(0.94, 0.95, 0.78);
   hairBackDome.position.set(0, 0.002, -0.038);
@@ -410,21 +414,18 @@ export function buildHumanAvatar(
   // -------------------------------------------------------------------------
   const buildArm = (side: -1 | 1) => {
     const armPivot = new THREE.Group();
-    armPivot.position.set(side * 0.23, 1.275, 0);
+    armPivot.position.set(side * 0.23, 0.425, 0);
 
-    // Manga corta del polo
     const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.12, 6, 10), shirtMat);
     sleeve.position.set(0, -0.08, 0);
     sleeve.castShadow = true;
     armPivot.add(sleeve);
 
-    // Brazo superior piel
     const upperSkin = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.11, 6, 10), skinMat);
     upperSkin.position.set(0, -0.2, 0);
     upperSkin.castShadow = true;
     armPivot.add(upperSkin);
 
-    // Pivote de codo redondeado + antebrazo + mano con 5 dedos
     const forearmPivot = new THREE.Group();
     forearmPivot.position.set(0, -0.275, 0);
     armPivot.add(forearmPivot);
@@ -441,35 +442,79 @@ export function buildHumanAvatar(
     hand.position.set(0, -0.23, 0);
     forearmPivot.add(hand);
 
-    return { armPivot, forearmPivot };
+    return { armPivot, forearmPivot, hand };
   };
 
   const leftArm = buildArm(-1);
   const rightArm = buildArm(1);
-  bodyGroup.add(leftArm.armPivot, rightArm.armPivot);
+  torsoPivot.add(leftArm.armPivot, rightArm.armPivot);
 
   // -------------------------------------------------------------------------
-  // HOJA / BLOQUE DE PAPEL REAL SOSTENIDO ENTRE LAS MANOS AL TRANSPORTAR
+  // ELEMENTOS FÍSICOS SOSTENIDOS ENTRE LAS MANOS (siguen la posición real de ambas palmas)
   // -------------------------------------------------------------------------
+  const heldItemGroup = new THREE.Group();
+  heldItemGroup.position.set(0, 0.14, 0.34);
+  torsoPivot.add(heldItemGroup);
+
   const heldSingleSheet = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.012, 0.31),
-    new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.72 })
+    new THREE.MeshStandardMaterial({ color: 0xfbfaf6, roughness: 0.72 })
   );
-  heldSingleSheet.position.set(0, 0.99, 0.34);
-  heldSingleSheet.rotation.x = 0.22;
+  heldSingleSheet.rotation.x = 0.18;
   heldSingleSheet.visible = false;
   heldSingleSheet.castShadow = true;
-  bodyGroup.add(heldSingleSheet);
+  heldItemGroup.add(heldSingleSheet);
 
   const heldStackMesh = new THREE.Mesh(
     new THREE.BoxGeometry(0.26, 0.1, 0.32),
-    new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.78 })
+    new THREE.MeshStandardMaterial({ color: 0xf4f2eb, roughness: 0.78 })
   );
-  heldStackMesh.position.set(0, 1.0, 0.34);
-  heldStackMesh.rotation.x = 0.12;
+  heldStackMesh.rotation.x = 0.1;
   heldStackMesh.visible = false;
   heldStackMesh.castShadow = true;
-  bodyGroup.add(heldStackMesh);
+  heldItemGroup.add(heldStackMesh);
+
+  // Separador de cartulina visible sobre el bloque al sellar un turno en Verde
+  const heldStackCardstockMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+  const heldStackCardstock = new THREE.Mesh(
+    new THREE.BoxGeometry(0.27, 0.014, 0.33),
+    heldStackCardstockMat
+  );
+  heldStackCardstock.position.set(0, 0.056, 0);
+  heldStackCardstock.visible = false;
+  heldStackMesh.add(heldStackCardstock);
+
+  // Cartulina individual al colocar separador en mesa
+  const heldCardstockSheetMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45 });
+  const heldCardstockSheet = new THREE.Mesh(
+    new THREE.BoxGeometry(0.26, 0.014, 0.32),
+    heldCardstockSheetMat
+  );
+  heldCardstockSheet.rotation.x = 0.16;
+  heldCardstockSheet.visible = false;
+  heldItemGroup.add(heldCardstockSheet);
+
+  // Post-it rojo "POSIBLE DUP." sostenido en mano derecha
+  const postItFaceMat = new THREE.MeshBasicMaterial({ map: createPostItTexture() });
+  const postItEdgeMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.55 });
+  const heldPostItMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.01, 0.11), [
+    postItEdgeMat,
+    postItEdgeMat,
+    postItFaceMat,
+    postItEdgeMat,
+    postItEdgeMat,
+    postItEdgeMat
+  ]);
+  heldPostItMesh.position.set(0.06, 0.02, 0.02);
+  heldPostItMesh.visible = false;
+  heldItemGroup.add(heldPostItMesh);
+
+  // Rollo de cinta de color del Semáforo (Paso 0)
+  const heldTapeMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+  const heldTapeMesh = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.016, 8, 18), heldTapeMat);
+  heldTapeMesh.position.set(0.07, 0.01, 0.02);
+  heldTapeMesh.visible = false;
+  heldItemGroup.add(heldTapeMesh);
 
   // Hitbox de respaldo clicable (nunca bloquea cajas ni cubículos detrás)
   const avatarHit = new THREE.Mesh(
@@ -516,6 +561,7 @@ export function buildHumanAvatar(
     role: roleId,
     group: g,
     bodyGroup,
+    torsoPivot,
     headGroup,
     leftLegPivot,
     rightLegPivot,
@@ -523,14 +569,25 @@ export function buildHumanAvatar(
     rightArmPivot: rightArm.armPivot,
     leftForearmPivot: leftArm.forearmPivot,
     rightForearmPivot: rightArm.forearmPivot,
+    leftHand: leftArm.hand,
+    rightHand: rightArm.hand,
+    heldItemGroup,
     heldSingleSheet,
     heldStackMesh,
+    heldStackCardstock,
+    heldStackCardstockMat,
+    heldCardstockSheet,
+    heldCardstockSheetMat,
+    heldPostItMesh,
+    heldTapeMesh,
+    heldTapeMat,
     nameSprite,
     haloMesh,
     haloMat,
     targetPos: initialPos.clone(),
     waypoints: [],
     walkPhase: 0,
-    holdingMode: 'none'
+    holdingMode: 'none',
+    heldAccentHex: null
   };
 }

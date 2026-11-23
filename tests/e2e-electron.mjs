@@ -1,10 +1,14 @@
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const projectDir = path.resolve(import.meta.dirname, '..');
 const shotsDir = path.join(projectDir, 'tests', 'screenshots');
 fs.mkdirSync(shotsDir, { recursive: true });
+
+// Perfil temporal aislado para no alterar ni depender de las preferencias guardadas por el usuario
+const tempUserDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'simulador-archivo-3d-e2e-'));
 
 const isPackagedMode = process.argv.includes('--packaged');
 
@@ -48,12 +52,13 @@ if (isPackagedMode) {
     throw new Error(`No existe ejecutable empaquetado: ${exePath}. Ejecuta npm run dist:win o dist:mac primero.`);
   }
   launchOptions.executablePath = exePath;
+  launchOptions.args = [`--user-data-dir=${tempUserDataDir}`];
 } else {
   const distHtml = path.join(projectDir, 'dist', 'index.html');
   if (!fs.existsSync(distHtml)) {
     throw new Error(`No existe ${distHtml}. Ejecuta npm run build primero.`);
   }
-  launchOptions.args = [projectDir];
+  launchOptions.args = [projectDir, `--user-data-dir=${tempUserDataDir}`];
 }
 
 const consoleErrors = [];
@@ -127,12 +132,16 @@ try {
   const tag = isPackagedMode ? 'packaged' : 'dev';
   await page.screenshot({ path: path.join(shotsDir, `electron-${tag}-01-3ra-pov.png`) });
 
-  // 4. Recorrer flujo completo Paso 0 -> MAP -> REDUCE -> !RARAS -> 100/100 dentro de Electron
+  // 4. Recorrer flujo completo Paso 0 -> MAP -> REDUCE -> !RARAS -> 100/100 dentro de Electron (incluyendo brazos en 1ª POV)
   await page.locator('#action-dock button[data-hint-key="semaforo-ROJO"]').click();
-  await page.keyboard.press('1'); // Probar 1ª POV
-  await page.waitForTimeout(180);
-  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getPovMode())) !== '1st') {
-    throw new Error('Tecla 1 no activó 1ª POV en Electron');
+  await page.keyboard.press('1'); // Probar 1ª POV y verificar brazos/manos visibles
+  await page.waitForTimeout(220);
+  const fpState = await page.evaluate(() => ({
+    pov: window.__ARCHIVE_SIM__.getPovMode(),
+    fpVisible: window.__ARCHIVE_SIM__.getChoreographyState().firstPersonVisible
+  }));
+  if (fpState.pov !== '1st' || !fpState.fpVisible) {
+    throw new Error(`1ª POV o rig de brazos/manos no activo en Electron: ${JSON.stringify(fpState)}`);
   }
   await page.locator('#action-dock button[data-hint-key="semaforo-AMARILLO"]').click();
   await page.locator('#action-dock button[data-hint-key="semaforo-VERDE"]').click();
@@ -232,4 +241,5 @@ try {
   if (!closedViaWindowX) {
     await electronApp.close().catch(() => {});
   }
+  fs.rmSync(tempUserDataDir, { recursive: true, force: true });
 }
