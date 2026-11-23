@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE, ROLES, TURNO_ORDER, TURNOS, YELLOW_BOX_KEYS } from '../game/constants';
 import type { ArchiveGameEngine } from '../game/engine';
 import type { DeskId, GameAnimationEvent, PhaseId, RoleId } from '../game/types';
@@ -14,6 +15,7 @@ import { drawLabelOnCanvas, drawWhiteboardCanvas } from './Textures';
 
 export type CameraPreset = 'overview' | 'shelves' | 'central' | 'desks';
 export type CameraPovMode = '3rd' | '1st' | '4th';
+export type GraphicsQuality = 'low' | 'standard' | 'high';
 
 export interface BeaconScreenInfo {
   visible: boolean;
@@ -82,6 +84,9 @@ export class SceneManager {
   private activeRole: RoleId = 'A';
   private beaconFlareTimer = 0;
   private activeTargetWorld = new THREE.Vector3(0, 0.8, 0);
+  private graphicsQuality: GraphicsQuality = 'standard';
+  private pmremGenerator: THREE.PMREMGenerator | null = null;
+  private envRT: THREE.WebGLRenderTarget | null = null;
   private clock = new THREE.Clock();
   private rafId = 0;
 
@@ -101,8 +106,8 @@ export class SceneManager {
     this.onBeaconUpdate = onBeaconUpdate;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x1b2230);
-    this.scene.fog = new THREE.Fog(0x1b2230, 15, 28);
+    this.scene.background = new THREE.Color(0x1f2024);
+    this.scene.fog = new THREE.Fog(0x1f2024, 16, 30);
 
     const w = container.clientWidth || window.innerWidth;
     const h = container.clientHeight || window.innerHeight;
@@ -111,11 +116,11 @@ export class SceneManager {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(w, h);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -131,9 +136,99 @@ export class SceneManager {
     });
 
     this.room = buildFilingRoom(this.scene);
+    this.setGraphicsQuality('standard');
 
     this.bindEvents();
     this.animate();
+  }
+
+  private ensureRoomEnvironment(): THREE.Texture {
+    if (!this.envRT) {
+      this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+      const roomEnv = new RoomEnvironment();
+      this.envRT = this.pmremGenerator.fromScene(roomEnv, 0.04);
+      roomEnv.dispose();
+    }
+    return this.envRT.texture;
+  }
+
+  private resizeSunShadowMap(size: number): void {
+    const sun = this.room.lighting.sunLight;
+    if (sun.shadow.mapSize.x === size && sun.shadow.mapSize.y === size) return;
+    sun.shadow.mapSize.set(size, size);
+    if (sun.shadow.map) {
+      sun.shadow.map.dispose();
+      sun.shadow.map = null;
+    }
+    sun.shadow.needsUpdate = true;
+  }
+
+  public getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  public setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    const dpr = window.devicePixelRatio || 1;
+    const { sunLight, hemiLight, ceilingFill, highBounceLight, sunBeams, floorMat } = this.room.lighting;
+
+    if (quality === 'low') {
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      sunLight.castShadow = false;
+      this.scene.environment = null;
+      hemiLight.intensity = 1.15;
+      sunLight.intensity = 1.05;
+      ceilingFill.intensity = 0.55;
+      highBounceLight.intensity = 0;
+      sunBeams.visible = false;
+      floorMat.roughness = 0.58;
+      floorMat.metalness = 0.02;
+      this.renderer.toneMappingExposure = 1.02;
+    } else if (quality === 'standard') {
+      this.renderer.setPixelRatio(Math.min(dpr, 1.5));
+      this.renderer.shadowMap.enabled = true;
+      sunLight.castShadow = true;
+      this.resizeSunShadowMap(1024);
+      this.scene.environment = this.ensureRoomEnvironment();
+      this.scene.environmentIntensity = 0.28;
+      hemiLight.intensity = 1.02;
+      sunLight.intensity = 1.24;
+      ceilingFill.intensity = 0.52;
+      highBounceLight.intensity = 0;
+      sunBeams.visible = false;
+      floorMat.roughness = 0.42;
+      floorMat.metalness = 0.06;
+      this.renderer.toneMappingExposure = 1.05;
+    } else {
+      // 'high': reflejos PBR, sombras 2K, rebote cálido y rayos de sol por ventana
+      this.renderer.setPixelRatio(Math.min(dpr, 2));
+      this.renderer.shadowMap.enabled = true;
+      sunLight.castShadow = true;
+      this.resizeSunShadowMap(2048);
+      this.scene.environment = this.ensureRoomEnvironment();
+      this.scene.environmentIntensity = 0.62;
+      hemiLight.intensity = 0.92;
+      sunLight.intensity = 1.38;
+      ceilingFill.intensity = 0.46;
+      highBounceLight.intensity = 1.45;
+      sunBeams.visible = true;
+      floorMat.roughness = 0.30;
+      floorMat.metalness = 0.12;
+      this.renderer.toneMappingExposure = 1.08;
+    }
+
+    floorMat.needsUpdate = true;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  public setDebugCameraView(pos: [number, number, number], target: [number, number, number]): void {
+    this.cameraGoalPos = null;
+    this.cameraGoalTarget = null;
+    this.camera.position.set(pos[0], pos[1], pos[2]);
+    this.controls.target.set(target[0], target[1], target[2]);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
   }
 
   private applyControlsConstraintsForMode(mode: CameraPovMode): void {
@@ -674,29 +769,29 @@ export class SceneManager {
           const isTim = Boolean(redSrc?.timsortMajorityYear && !redSrc.timsortUsed);
           drawLabelOnCanvas(
             visual.tagCanvas,
-            isTim ? `⚡ ${code}` : code,
+            isTim ? `Timsort · ${code}` : code,
             `${redCount}h${isTim ? ` · ${redSrc?.timsortMajorityYear}` : ''}`,
-            isTim ? 'rgba(8, 145, 178, 0.94)' : 'rgba(185, 28, 28, 0.92)',
-            isTim ? '#67e8f9' : '#fca5a5',
-            '#ffffff'
+            isTim ? 'rgba(15, 118, 110, 0.94)' : 'rgba(153, 27, 27, 0.92)',
+            isTim ? '#5eead4' : '#fca5a5',
+            '#fafaf9'
           );
         } else if (isTargetGreen) {
           drawLabelOnCanvas(
             visual.tagCanvas,
-            `⬇ ${code}`,
+            code,
             code === RARAS_REVIEW_CUBICLE ? '! RARAS' : 'Sellar aquí',
-            'rgba(21, 128, 61, 0.96)',
-            '#fef08a',
-            '#ffffff'
+            'rgba(21, 128, 61, 0.95)',
+            '#fde68a',
+            '#fafaf9'
           );
         } else if (sealedCount > 0 && cub.zone === 'GREEN') {
           drawLabelOnCanvas(
             visual.tagCanvas,
             code,
-            `${sealedCount}h · T${cub.assignedTurno ?? ''}${cub.hasDuplicatePostIt ? ' 📌' : ''}`,
-            'rgba(20, 83, 45, 0.92)',
+            `${sealedCount}h · T${cub.assignedTurno ?? ''}${cub.hasDuplicatePostIt ? ' · DUP' : ''}`,
+            'rgba(22, 101, 52, 0.92)',
             cub.cardstockColor ?? '#4ade80',
-            '#ffffff'
+            '#fafaf9'
           );
         } else if (code === RARAS_REVIEW_CUBICLE) {
           drawLabelOnCanvas(
@@ -705,7 +800,7 @@ export class SceneManager {
             sealedCount > 0 ? `${sealedCount}h` : 'Revisión',
             'rgba(146, 64, 14, 0.92)',
             '#fbbf24',
-            '#ffffff'
+            '#fafaf9'
           );
         }
         visual.tagTex.needsUpdate = true;
@@ -783,20 +878,45 @@ export class SceneManager {
 
       let sub = `${desk.years[0]}–${desk.years[desk.years.length - 1]}`;
       if (state.phase === 'PASO_1B_REDUCE') {
-        sub = desk.microStep === 'DONE' ? '✓ Listo' : `${activeYear}`;
+        sub = desk.microStep === 'DONE' ? 'Listo' : `${activeYear}`;
       } else if (state.phase === 'PASO_FINAL_RARAS' || state.phase === 'COMPLETADO') {
-        sub = '✓ Listo';
+        sub = 'Listo';
       }
 
       drawLabelOnCanvas(
         visual.badgeCanvas,
         `${owner.deskId.replace('_', ' ')} · ${owner.shortName}`,
         sub,
-        isDeskActiveTurn ? owner.colorHex : 'rgba(15, 23, 42, 0.84)',
-        isDeskActiveTurn ? '#fef08a' : owner.colorHex,
-        '#ffffff'
+        isDeskActiveTurn ? owner.colorHex : 'rgba(28, 25, 23, 0.88)',
+        isDeskActiveTurn ? '#fde68a' : owner.colorHex,
+        '#fafaf9'
       );
       visual.badgeTex.needsUpdate = true;
+    }
+
+    // 6b. Sincronizar papel real sostenido entre las manos de cada integrante
+    for (const r of ['A', 'B', 'C'] as RoleId[]) {
+      const av = this.room.avatars[r];
+      let mode: 'none' | 'sheet' | 'stack' = 'none';
+      if (r === state.activeRole) {
+        if (state.phase === 'PASO_1A_MAP') {
+          if (state.mapHand.kind === 'SINGLE_SHEET') {
+            mode = 'sheet';
+          } else if (state.mapHand.kind === 'TIMSORT_BLOCK') {
+            mode =
+              state.mapHand.extractedIntruderIds.length < state.mapHand.intruderIds.length
+                ? 'sheet'
+                : 'stack';
+          }
+        } else if (state.phase === 'PASO_1B_REDUCE' && activeReducePrompt) {
+          mode = activeReducePrompt.microStep === 'MICRO_1_TURNO' ? 'sheet' : 'stack';
+        } else if (state.phase === 'PASO_FINAL_RARAS' && r === 'C') {
+          mode = 'stack';
+        }
+      }
+      av.holdingMode = mode;
+      av.heldSingleSheet.visible = mode === 'sheet';
+      av.heldStackMesh.visible = mode === 'stack';
     }
 
     // 7. Marcador permanente 3D en el objetivo exacto del turno
@@ -1160,8 +1280,9 @@ export class SceneManager {
       }
 
       // Orientación natural del avatar (hacia donde camina o hacia su objetivo activo)
+      const moveDist = Math.hypot(moveDx, moveDz);
       let desiredYaw = av.bodyGroup.rotation.y;
-      if (Math.hypot(moveDx, moveDz) > 0.008) {
+      if (moveDist > 0.004) {
         desiredYaw = Math.atan2(moveDx, moveDz);
       } else if (r === this.activeRole) {
         const lookDx = this.activeTargetWorld.x - av.group.position.x;
@@ -1172,11 +1293,57 @@ export class SceneManager {
       }
       av.bodyGroup.rotation.y = lerpAngle(av.bodyGroup.rotation.y, desiredYaw, 1 - Math.exp(-dt * 8));
 
+      // Animación anatómica realista (paso al caminar, brazos sosteniendo papel, respiración y mirada)
+      const speed = moveDist / Math.max(dt, 0.001);
+      const isWalking = speed > 0.14;
+      const limbLerp = 1 - Math.exp(-dt * 10);
+      const rolePhase = r === 'A' ? 0 : r === 'B' ? 2.1 : 4.2;
+
+      if (isWalking) {
+        av.walkPhase += dt * Math.min(speed * 3.1, 11.2);
+      }
+
+      const stride = isWalking ? Math.sin(av.walkPhase) : 0;
+      av.leftLegPivot.rotation.x = THREE.MathUtils.lerp(av.leftLegPivot.rotation.x, stride * 0.42, limbLerp);
+      av.rightLegPivot.rotation.x = THREE.MathUtils.lerp(av.rightLegPivot.rotation.x, -stride * 0.42, limbLerp);
+
+      if (av.holdingMode !== 'none') {
+        // Postura ergonómica sosteniendo la hoja o bloque con ambas manos y 5 dedos
+        const holdSway = Math.sin(elapsed * 2.2 + rolePhase) * 0.025;
+        av.leftArmPivot.rotation.x = THREE.MathUtils.lerp(av.leftArmPivot.rotation.x, -0.46 + holdSway, limbLerp);
+        av.rightArmPivot.rotation.x = THREE.MathUtils.lerp(av.rightArmPivot.rotation.x, -0.46 + holdSway, limbLerp);
+        av.leftArmPivot.rotation.z = THREE.MathUtils.lerp(av.leftArmPivot.rotation.z, 0.18, limbLerp);
+        av.rightArmPivot.rotation.z = THREE.MathUtils.lerp(av.rightArmPivot.rotation.z, -0.18, limbLerp);
+        av.leftForearmPivot.rotation.x = THREE.MathUtils.lerp(av.leftForearmPivot.rotation.x, -0.82, limbLerp);
+        av.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(av.rightForearmPivot.rotation.x, -0.82, limbLerp);
+        av.leftForearmPivot.rotation.y = THREE.MathUtils.lerp(av.leftForearmPivot.rotation.y, 0.24, limbLerp);
+        av.rightForearmPivot.rotation.y = THREE.MathUtils.lerp(av.rightForearmPivot.rotation.y, -0.24, limbLerp);
+      } else {
+        const armSwing = isWalking ? stride * 0.34 : 0;
+        const breathe = Math.sin(elapsed * 2.0 + rolePhase) * 0.015;
+        av.leftArmPivot.rotation.x = THREE.MathUtils.lerp(av.leftArmPivot.rotation.x, -armSwing, limbLerp);
+        av.rightArmPivot.rotation.x = THREE.MathUtils.lerp(av.rightArmPivot.rotation.x, armSwing, limbLerp);
+        av.leftArmPivot.rotation.z = THREE.MathUtils.lerp(av.leftArmPivot.rotation.z, -0.055 - breathe, limbLerp);
+        av.rightArmPivot.rotation.z = THREE.MathUtils.lerp(av.rightArmPivot.rotation.z, 0.055 + breathe, limbLerp);
+        av.leftForearmPivot.rotation.x = THREE.MathUtils.lerp(av.leftForearmPivot.rotation.x, isWalking ? -0.24 : -0.14, limbLerp);
+        av.rightForearmPivot.rotation.x = THREE.MathUtils.lerp(av.rightForearmPivot.rotation.x, isWalking ? -0.24 : -0.14, limbLerp);
+        av.leftForearmPivot.rotation.y = THREE.MathUtils.lerp(av.leftForearmPivot.rotation.y, 0, limbLerp);
+        av.rightForearmPivot.rotation.y = THREE.MathUtils.lerp(av.rightForearmPivot.rotation.y, 0, limbLerp);
+      }
+
+      // Micro-movimiento natural de cabeza (mira brevemente el papel o el entorno)
+      const headPitch = av.holdingMode !== 'none' ? 0.14 : Math.sin(elapsed * 1.4 + rolePhase) * 0.03;
+      const headYaw = isWalking ? 0 : Math.sin(elapsed * 0.9 + rolePhase) * 0.07;
+      av.headGroup.rotation.x = THREE.MathUtils.lerp(av.headGroup.rotation.x, headPitch, limbLerp);
+      av.headGroup.rotation.y = THREE.MathUtils.lerp(av.headGroup.rotation.y, headYaw, limbLerp);
+
       const isAct = r === this.activeRole;
-      const pulse = isAct ? 1 + Math.sin(elapsed * 5.5) * 0.14 : 0.82;
+      const pulse = isAct ? 1 + Math.sin(elapsed * 4.2) * 0.1 : 0.84;
       av.haloMesh.scale.set(pulse, pulse, 1);
-      av.haloMat.opacity = isAct ? 0.92 : 0.2;
-      av.group.position.y = isAct ? Math.abs(Math.sin(elapsed * 4.2)) * 0.04 : 0;
+      av.haloMat.opacity = isAct ? 0.84 : 0.18;
+      // Cadencia sutil al caminar; de pie se mantiene firme sobre el piso (sin rebote caricaturesco)
+      const walkBob = isWalking ? Math.abs(Math.sin(av.walkPhase)) * 0.024 : 0;
+      av.bodyGroup.position.y = THREE.MathUtils.lerp(av.bodyGroup.position.y, walkBob, limbLerp);
     }
 
     // 3. Animación del marcador permanente 3D de objetivo
@@ -1243,6 +1410,14 @@ export class SceneManager {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    if (this.envRT) {
+      this.envRT.dispose();
+      this.envRT = null;
+    }
+    if (this.pmremGenerator) {
+      this.pmremGenerator.dispose();
+      this.pmremGenerator = null;
+    }
     this.controls.dispose();
     this.renderer.dispose();
   }

@@ -197,11 +197,37 @@ try {
   await click3DTarget(page, 'CAJA_PISO_1', 'MAP pick Caja #1');
   await page.locator('#action-dock button[data-hint-key="try-green"]').click();
   await page.waitForTimeout(220);
-  if (!(await page.locator('#toast-banner').textContent())?.includes('REGLA DEL SEMÁFORO BLOQUEADA')) {
+  if (!(await page.locator('#toast-banner').textContent())?.includes('Regla del semáforo')) {
     throw new Error('No mostró bloqueo Rojo->Verde');
   }
   await assertMinimalHudLayout(page, 'MAP con ficha mínima y regla');
   await page.screenshot({ path: path.join(shotsDir, '04-map-caratula-minima-y-regla.png') });
+
+  // Captura de detalle cercano frontal del avatar sosteniendo la hoja (rostro, ojos, manos y 5 dedos)
+  await page.waitForTimeout(850);
+  const avPos = await page.evaluate(() => window.__ARCHIVE_SIM__.getAvatarPositions());
+  await page.evaluate(
+    ([ax, az]) => {
+      // Orlando en MAP mira hacia las cajas amarillas (~(-0.45, -0.15)); encuadre tres cuartos frontal para ver ojos, rostro y dedos sosteniendo la hoja
+      const dx = -0.45 - ax;
+      const dz = -0.15 - az;
+      const len = Math.hypot(dx, dz) || 1;
+      const fx = dx / len;
+      const fz = dz / len;
+      const rx = -fz;
+      const rz = fx;
+      window.__ARCHIVE_SIM__.setDebugCameraView(
+        [ax + fx * 0.92 + rx * 0.36, 1.38, az + fz * 0.92 + rz * 0.36],
+        [ax, 1.24, az]
+      );
+    },
+    [avPos.A.x, avPos.A.z]
+  );
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: path.join(shotsDir, '04b-avatar-manos-ojos-hoja.png') });
+  await page.evaluate(() => window.__ARCHIVE_SIM__.setPovMode('3rd'));
+  await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
+  await page.waitForTimeout(160);
 
   // Depositar hoja de Orlando en 3D en su Caja Amarilla exacta
   const targetYellow = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
@@ -263,7 +289,7 @@ try {
   // Probar rechazo "Descartar", luego pegar Post-it con clic 3D en mesa
   await page.locator('#action-dock button[data-hint-key="dup-discard"]').click();
   await page.waitForTimeout(180);
-  if (!(await page.locator('#toast-banner').textContent())?.includes('PROTOCOLO DE DUPLICADOS')) {
+  if (!(await page.locator('#toast-banner').textContent())?.includes('Protocolo de duplicados')) {
     throw new Error('No bloqueó descartar duplicado');
   }
   await click3DTarget(page, `${activeDesk}_MES`, 'REDUCE 3D pegar Post-it');
@@ -314,6 +340,38 @@ try {
   if (!(await page.locator('#guide-modal').evaluate((el) => el.classList.contains('hidden')))) {
     throw new Error('Modal Guía no cerró con Escape');
   }
+
+  // Verificar modal Ajustes y cambio en vivo de Calidad Gráfica (Estándar -> Alta -> Ahorro -> Estándar)
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'standard') {
+    throw new Error('La calidad gráfica predeterminada no es standard');
+  }
+  await page.locator('#btn-settings').click();
+  await page.waitForTimeout(180);
+  if (await page.locator('#settings-modal').evaluate((el) => el.classList.contains('hidden'))) {
+    throw new Error('Modal Ajustes no se abrió');
+  }
+  await page.screenshot({ path: path.join(shotsDir, '08b-modal-ajustes.png') });
+  await page.locator('.quality-option[data-quality="high"]').click();
+  await page.waitForTimeout(220);
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'high') {
+    throw new Error('No aplicó calidad gráfica Alta');
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(260);
+  await page.screenshot({ path: path.join(shotsDir, '08c-calidad-alta-4ta.png') });
+
+  await page.locator('#btn-settings').click();
+  await page.waitForTimeout(140);
+  await page.locator('.quality-option[data-quality="low"]').click();
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'low') {
+    throw new Error('No aplicó calidad gráfica Ahorro');
+  }
+  await page.locator('.quality-option[data-quality="standard"]').click();
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'standard') {
+    throw new Error('No volvió a calidad gráfica Estándar');
+  }
+  await page.locator('#btn-close-settings').click();
+  await page.waitForTimeout(140);
   await context.close();
 
   // =========================================================================

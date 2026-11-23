@@ -4,11 +4,56 @@ import { ArchiveGameEngine } from './game/engine';
 import type { ActionResult, YellowBoxKey } from './game/types';
 import { AudioFx } from './scene/AudioFx';
 import type { InteractiveUserData } from './scene/RoomBuilder';
-import { SceneManager, type CameraPovMode } from './scene/SceneManager';
-import { HudController } from './ui/HudController';
+import { SceneManager, type CameraPovMode, type GraphicsQuality } from './scene/SceneManager';
+import { HudController, type UserSettings } from './ui/HudController';
 
+const SETTINGS_STORAGE_KEY = 'simulador3d.settings.v1';
+
+const DEFAULT_SETTINGS: UserSettings = {
+  graphicsQuality: 'standard',
+  defaultPov: '3rd',
+  idleHintMs: 3000,
+  muted: false
+};
+
+function loadSettings(): UserSettings {
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const graphicsQuality: GraphicsQuality =
+      parsed.graphicsQuality === 'low' ||
+      parsed.graphicsQuality === 'standard' ||
+      parsed.graphicsQuality === 'high'
+        ? parsed.graphicsQuality
+        : DEFAULT_SETTINGS.graphicsQuality;
+    const defaultPov: CameraPovMode =
+      parsed.defaultPov === '1st' || parsed.defaultPov === '3rd' || parsed.defaultPov === '4th'
+        ? parsed.defaultPov
+        : DEFAULT_SETTINGS.defaultPov;
+    const idleHintMs: 3000 | 5000 | 0 =
+      parsed.idleHintMs === 0 || parsed.idleHintMs === 3000 || parsed.idleHintMs === 5000
+        ? parsed.idleHintMs
+        : DEFAULT_SETTINGS.idleHintMs;
+    const muted = typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted;
+    return { graphicsQuality, defaultPov, idleHintMs, muted };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+function saveSettings(settings: UserSettings): void {
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Almacenamiento local no disponible en algunos entornos restringidos
+  }
+}
+
+const initialSettings = loadSettings();
 const engine = new ArchiveGameEngine(202611);
 const audio = new AudioFx();
+audio.muted = initialSettings.muted;
 
 const viewport = document.getElementById('viewport-3d')!;
 
@@ -59,7 +104,7 @@ function handle3DInteract(data: InteractiveUserData): void {
       {
         ok: true,
         tone: 'info',
-        feedback: `Turno de ${activeInfo.name}: ${objective.nowShort} (sigue el marcador brillante).`,
+        feedback: `Turno de ${activeInfo.name}: ${objective.nowShort}.`,
         events: []
       },
       true
@@ -127,7 +172,6 @@ function handle3DInteract(data: InteractiveUserData): void {
       );
       return;
     }
-    // Clic en mesas durante Fase MAP -> orientar claramente
     sceneManager.triggerBeaconFlare();
     hud.showToast(
       {
@@ -181,7 +225,7 @@ function handle3DInteract(data: InteractiveUserData): void {
           {
             ok: true,
             tone: 'info',
-            feedback: `Haz clic en el tapete de color marcado: ${objective.nowShort}.`,
+            feedback: `Selecciona el tapete de color indicado: ${objective.nowShort}.`,
             events: []
           },
           true
@@ -202,7 +246,7 @@ function handle3DInteract(data: InteractiveUserData): void {
           {
             ok: true,
             tone: 'info',
-            feedback: `Cartulina lista → haz clic en el cubículo Verde ${prompt.targetCubicleCode}.`,
+            feedback: `Cartulina lista: selecciona el cubículo verde ${prompt.targetCubicleCode}.`,
             events: []
           },
           true
@@ -242,7 +286,7 @@ function handle3DInteract(data: InteractiveUserData): void {
       {
         ok: true,
         tone: 'info',
-        feedback: `Haz clic en el cubículo ${RARAS_REVIEW_CUBICLE} (pared izquierda) para guardar ! RARAS.`,
+        feedback: `Selecciona el cubículo ${RARAS_REVIEW_CUBICLE} en la pared izquierda para guardar ! RARAS.`,
         events: []
       },
       true
@@ -255,46 +299,64 @@ function setPovMode(mode: CameraPovMode): void {
   sceneManager.setPovMode(mode, engine);
 }
 
-const hud = new HudController({
-  onTagSemaforo: (target) => applyResult(engine.tagSemaforoZone(target)),
-  onPickRedSource: (sourceId) => applyResult(engine.pickFromRedSource(sourceId)),
-  onCancelHand: () => applyResult(engine.cancelMapHand(), false),
-  onDepositYellow: (key) => applyResult(engine.depositMapToYellowBox(key)),
-  onTryRedToGreen: (code) => applyResult(engine.attemptDropRedIntoGreenCubicle(code), false),
-  onReduceTurno: (turno) => applyResult(engine.reduceSortByTurno(turno)),
-  onReduceMonth: () => applyResult(engine.reduceSplitByMonth()),
-  onResolveDuplicate: (action) => applyResult(engine.resolveDuplicateAction(action), false),
-  onAddCardstock: () => applyResult(engine.addTurnoCardstock(), true),
-  onSealCubicle: (code) => applyResult(engine.sealBundleInGreenCubicle(code)),
-  onSealRaras: () => applyResult(engine.sealRarasForReview(RARAS_REVIEW_CUBICLE)),
-  onFastRound: () => applyResult(engine.fastForwardOneRound(true)),
-  onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, true, true),
-  onReset: (newRandomSeed) => {
-    const nextSeed = newRandomSeed ? Math.floor(Date.now() % 1000000) : 202611;
-    engine.reset(nextSeed);
-    sceneManager.clearAnimations();
-    sceneManager.resetAvatarsToInitial();
-    hud.render(engine);
-    sceneManager.syncFromEngine(engine, true, true);
-    hud.showToast(
-      {
-        ok: true,
-        tone: 'info',
-        feedback: `🔄 Reiniciado: ${engine.getProgress().total} hojas listas. Sigue el marcador brillante.`,
-        events: []
-      },
-      true
-    );
+function setGraphicsQuality(quality: GraphicsQuality): void {
+  sceneManager.setGraphicsQuality(quality);
+  hud.setGraphicsQualityUi(quality);
+}
+
+let currentSettings: UserSettings = { ...initialSettings };
+
+const hud = new HudController(
+  {
+    onTagSemaforo: (target) => applyResult(engine.tagSemaforoZone(target)),
+    onPickRedSource: (sourceId) => applyResult(engine.pickFromRedSource(sourceId)),
+    onCancelHand: () => applyResult(engine.cancelMapHand(), false),
+    onDepositYellow: (key) => applyResult(engine.depositMapToYellowBox(key)),
+    onTryRedToGreen: (code) => applyResult(engine.attemptDropRedIntoGreenCubicle(code), false),
+    onReduceTurno: (turno) => applyResult(engine.reduceSortByTurno(turno)),
+    onReduceMonth: () => applyResult(engine.reduceSplitByMonth()),
+    onResolveDuplicate: (action) => applyResult(engine.resolveDuplicateAction(action), false),
+    onAddCardstock: () => applyResult(engine.addTurnoCardstock(), true),
+    onSealCubicle: (code) => applyResult(engine.sealBundleInGreenCubicle(code)),
+    onSealRaras: () => applyResult(engine.sealRarasForReview(RARAS_REVIEW_CUBICLE)),
+    onFastRound: () => applyResult(engine.fastForwardOneRound(true)),
+    onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, true, true),
+    onReset: (newRandomSeed) => {
+      const nextSeed = newRandomSeed ? Math.floor(Date.now() % 1000000) : 202611;
+      engine.reset(nextSeed);
+      sceneManager.clearAnimations();
+      sceneManager.resetAvatarsToInitial();
+      hud.render(engine);
+      setPovMode(currentSettings.defaultPov);
+      sceneManager.syncFromEngine(engine, true, true);
+      hud.showToast(
+        {
+          ok: true,
+          tone: 'info',
+          feedback: `Partida reiniciada con ${engine.getProgress().total} hojas listas.`,
+          events: []
+        },
+        true
+      );
+    },
+    onSetPovMode: (mode) => setPovMode(mode),
+    onCameraPreset: (preset) => sceneManager.setCameraPreset(preset),
+    onRecenterBeacon: () => sceneManager.recenterOnObjective(engine),
+    onIdleHintTriggered: () => sceneManager.triggerBeaconFlare(),
+    onToggleMute: () => {
+      audio.muted = !audio.muted;
+      return audio.muted;
+    },
+    onSetGraphicsQuality: (quality) => {
+      sceneManager.setGraphicsQuality(quality);
+    },
+    onSettingsChanged: (next) => {
+      currentSettings = { ...next };
+      saveSettings(currentSettings);
+    }
   },
-  onSetPovMode: (mode) => setPovMode(mode),
-  onCameraPreset: (preset) => sceneManager.setCameraPreset(preset),
-  onRecenterBeacon: () => sceneManager.recenterOnObjective(engine),
-  onIdleHintTriggered: () => sceneManager.triggerBeaconFlare(),
-  onToggleMute: () => {
-    audio.muted = !audio.muted;
-    return audio.muted;
-  }
-});
+  initialSettings
+);
 
 const sceneManager = new SceneManager(
   viewport,
@@ -303,12 +365,14 @@ const sceneManager = new SceneManager(
   (info) => hud.updateOffscreenBeacon(info)
 );
 
-// Render inicial en 3ª Persona (cómodo por defecto)
-hud.setActivePovButton('3rd');
+// Aplicar preferencias guardadas (por defecto: Calidad Estándar y 3ª Persona)
+sceneManager.setGraphicsQuality(initialSettings.graphicsQuality);
+hud.setActivePovButton(initialSettings.defaultPov);
 hud.render(engine);
+sceneManager.setPovMode(initialSettings.defaultPov, engine);
 sceneManager.syncFromEngine(engine, true, true);
 
-// Utilidad de solo lectura para verificación 3D automatizada
+// Utilidad de inspección y pruebas 3D automatizadas
 (window as unknown as Record<string, unknown>).__ARCHIVE_SIM__ = {
   getPhase: () => engine.getState().phase,
   getActiveRole: () => engine.getState().activeRole,
@@ -317,6 +381,10 @@ sceneManager.syncFromEngine(engine, true, true);
   getObjective: () => engine.getCurrentObjective(),
   getPovMode: () => sceneManager.getPovMode(),
   setPovMode: (mode: CameraPovMode) => setPovMode(mode),
+  getGraphicsQuality: () => sceneManager.getGraphicsQuality(),
+  setGraphicsQuality: (q: GraphicsQuality) => setGraphicsQuality(q),
+  setDebugCameraView: (pos: [number, number, number], target: [number, number, number]) =>
+    sceneManager.setDebugCameraView(pos, target),
   isBeaconVisible: () => sceneManager.isBeaconVisible(),
   isIdleHintActive: () => hud.isIdleHintActive(),
   getActiveHintButtonKey: () => hud.getActiveHintButtonKey(),
