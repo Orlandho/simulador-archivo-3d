@@ -1,5 +1,12 @@
 import './style.css';
-import { DESK_BY_ROLE, RARAS_REVIEW_CUBICLE, ROLES, TURNOS } from './game/constants';
+import {
+  clampSheetCount,
+  DEFAULT_SHEET_COUNT,
+  DESK_BY_ROLE,
+  RARAS_REVIEW_CUBICLE,
+  ROLES,
+  TURNOS
+} from './game/constants';
 import { ArchiveGameEngine } from './game/engine';
 import type { ActionResult, SemaforoTarget, TurnoId, YellowBoxKey } from './game/types';
 import { AudioFx } from './scene/AudioFx';
@@ -15,6 +22,7 @@ import { HudController, type UserSettings } from './ui/HudController';
 const SETTINGS_STORAGE_KEY = 'simulador3d.settings.v1';
 
 const DEFAULT_SETTINGS: UserSettings = {
+  sheetCount: DEFAULT_SHEET_COUNT,
   graphicsQuality: 'standard',
   defaultPov: '3rd',
   idleHintMs: 3000,
@@ -26,6 +34,10 @@ function loadSettings(): UserSettings {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const sheetCount =
+      typeof parsed.sheetCount === 'number'
+        ? clampSheetCount(parsed.sheetCount)
+        : DEFAULT_SETTINGS.sheetCount;
     const graphicsQuality: GraphicsQuality =
       parsed.graphicsQuality === 'low' ||
       parsed.graphicsQuality === 'standard' ||
@@ -41,7 +53,7 @@ function loadSettings(): UserSettings {
         ? parsed.idleHintMs
         : DEFAULT_SETTINGS.idleHintMs;
     const muted = typeof parsed.muted === 'boolean' ? parsed.muted : DEFAULT_SETTINGS.muted;
-    return { graphicsQuality, defaultPov, idleHintMs, muted };
+    return { sheetCount, graphicsQuality, defaultPov, idleHintMs, muted };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -56,7 +68,7 @@ function saveSettings(settings: UserSettings): void {
 }
 
 const initialSettings = loadSettings();
-const engine = new ArchiveGameEngine(202611);
+const engine = new ArchiveGameEngine(202611, initialSettings.sheetCount);
 const audio = new AudioFx();
 audio.muted = initialSettings.muted;
 
@@ -539,6 +551,29 @@ function setGraphicsQuality(quality: GraphicsQuality): void {
   hud.setGraphicsQualityUi(quality);
 }
 
+function restartWithSheetCount(sheetCount: number, newRandomSeed = false): void {
+  const safeCount = clampSheetCount(sheetCount);
+  const nextSeed = newRandomSeed ? Math.floor(Date.now() % 1000000) : 202611;
+  currentSettings = { ...currentSettings, sheetCount: safeCount };
+  saveSettings(currentSettings);
+  engine.reset(nextSeed, safeCount);
+  sceneManager.clearAnimations();
+  sceneManager.resetAvatarsToInitial();
+  hud.setSheetCountUi(safeCount);
+  hud.render(engine);
+  setPovMode(currentSettings.defaultPov);
+  sceneManager.syncFromEngine(engine, true, true, null);
+  hud.showToast(
+    {
+      ok: true,
+      tone: 'info',
+      feedback: `Partida configurada con ${engine.getProgress().total} historias clínicas.`,
+      events: []
+    },
+    true
+  );
+}
+
 let currentSettings: UserSettings = { ...initialSettings };
 
 const hud = new HudController(
@@ -556,24 +591,8 @@ const hud = new HudController(
     onSealRaras: () => runSealRaras(RARAS_REVIEW_CUBICLE),
     onFastRound: () => applyResult(engine.fastForwardOneRound(true), true, null),
     onFastPhase: () => applyResult(engine.completeCurrentPhase(), true, null, true),
-    onReset: (newRandomSeed) => {
-      const nextSeed = newRandomSeed ? Math.floor(Date.now() % 1000000) : 202611;
-      engine.reset(nextSeed);
-      sceneManager.clearAnimations();
-      sceneManager.resetAvatarsToInitial();
-      hud.render(engine);
-      setPovMode(currentSettings.defaultPov);
-      sceneManager.syncFromEngine(engine, true, true, null);
-      hud.showToast(
-        {
-          ok: true,
-          tone: 'info',
-          feedback: `Partida reiniciada con ${engine.getProgress().total} hojas listas.`,
-          events: []
-        },
-        true
-      );
-    },
+    onReset: (newRandomSeed) => restartWithSheetCount(currentSettings.sheetCount, newRandomSeed),
+    onChangeSheetCount: (count) => restartWithSheetCount(count, false),
     onSetPovMode: (mode) => setPovMode(mode),
     onCameraPreset: (preset) => sceneManager.setCameraPreset(preset),
     onRecenterBeacon: () => sceneManager.recenterOnObjective(engine),
@@ -618,6 +637,8 @@ sceneManager.syncFromEngine(engine, true, true, null);
   setPovMode: (mode: CameraPovMode) => setPovMode(mode),
   getGraphicsQuality: () => sceneManager.getGraphicsQuality(),
   setGraphicsQuality: (q: GraphicsQuality) => setGraphicsQuality(q),
+  getSheetCount: () => engine.getConfiguredSheetCount(),
+  setSheetCount: (count: number) => restartWithSheetCount(count, false),
   setDebugCameraView: (pos: [number, number, number], target: [number, number, number]) =>
     sceneManager.setDebugCameraView(pos, target),
   getChoreographyState: () => sceneManager.getChoreographyState(),

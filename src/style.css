@@ -817,6 +817,64 @@ body,
   border-radius: 999px;
   background: var(--ink);
   color: #fafaf9;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.setting-sub {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+.sheet-count-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sheet-slider {
+  flex: 1;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+
+.sheet-number-input {
+  width: 68px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.apply-sheets-btn {
+  background: var(--ink);
+  color: #fafaf9;
+  border-color: var(--ink);
+}
+
+.apply-sheets-btn:hover {
+  background: #292524;
+  border-color: #292524;
+}
+
+.sheet-presets-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sheet-presets-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
 }
 
 .quality-grid {

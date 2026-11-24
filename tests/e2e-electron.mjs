@@ -110,13 +110,21 @@ try {
     throw new Error(`Canvas 3D inválido dentro de Electron: ${JSON.stringify(securityCheck)}`);
   }
 
-  // 3. Verificar estado inicial (3ª POV, baliza visible, "Antes" oculto, ayuda 3 s)
+  // 3. Verificar estado inicial (10 hojas predeterminado, 3ª POV, baliza visible, "Antes" oculto, ayuda 3 s)
   const initCheck = await page.evaluate(() => ({
+    sheetCount: window.__ARCHIVE_SIM__.getSheetCount(),
+    total: window.__ARCHIVE_SIM__.getProgress().total,
     pov: window.__ARCHIVE_SIM__.getPovMode(),
     beacon: window.__ARCHIVE_SIM__.isBeaconVisible(),
     doneHidden: document.getElementById('mission-done-row').classList.contains('hidden')
   }));
-  if (initCheck.pov !== '3rd' || !initCheck.beacon || !initCheck.doneHidden) {
+  if (
+    initCheck.sheetCount !== 10 ||
+    initCheck.total !== 10 ||
+    initCheck.pov !== '3rd' ||
+    !initCheck.beacon ||
+    !initCheck.doneHidden
+  ) {
     throw new Error(`Estado inicial en Electron inesperado: ${JSON.stringify(initCheck)}`);
   }
 
@@ -132,7 +140,7 @@ try {
   const tag = isPackagedMode ? 'packaged' : 'dev';
   await page.screenshot({ path: path.join(shotsDir, `electron-${tag}-01-3ra-pov.png`) });
 
-  // 4. Recorrer flujo completo Paso 0 -> MAP -> REDUCE -> !RARAS -> 100/100 dentro de Electron (incluyendo brazos en 1ª POV)
+  // 4. Recorrer flujo completo Paso 0 -> MAP -> REDUCE -> !RARAS -> 10/10 dentro de Electron (incluyendo brazos en 1ª POV)
   await page.locator('#action-dock button[data-hint-key="semaforo-ROJO"]').click();
   await page.keyboard.press('1'); // Probar 1ª POV y verificar brazos/manos visibles
   await page.waitForTimeout(220);
@@ -149,7 +157,7 @@ try {
     throw new Error('No avanzó a PASO_1A_MAP en Electron');
   }
 
-  // Completar MAP, REDUCE y !RARAS comprobando conservación 95/95 + 5/5
+  // Completar MAP, REDUCE y !RARAS comprobando conservación 9/9 + 1/1 y 1 duplicado inter-turno
   await page.locator('#btn-fast-phase').click();
   await page.waitForTimeout(250);
   await page.locator('#btn-fast-phase').click();
@@ -163,8 +171,9 @@ try {
   }));
   if (
     finalState.phase !== 'COMPLETADO' ||
-    finalState.progress.greenSealed !== 95 ||
-    finalState.progress.rarasSealed !== 5
+    finalState.progress.greenSealed !== 9 ||
+    finalState.progress.rarasSealed !== 1 ||
+    finalState.progress.duplicatesFlagged !== 1
   ) {
     throw new Error(`Estado final incompleto en Electron: ${JSON.stringify(finalState)}`);
   }
@@ -174,7 +183,7 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: path.join(shotsDir, `electron-${tag}-02-estantes-verdes.png`) });
 
-  // 5. Verificar Ajustes (cambio en vivo de calidad gráfica Estándar -> Alta -> Estándar)
+  // 5. Verificar Ajustes (calidad gráfica + cambio de cantidad de hojas 10 -> 50 -> 10)
   if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'standard') {
     throw new Error('Calidad gráfica inicial en Electron no es standard');
   }
@@ -186,6 +195,17 @@ try {
     throw new Error('No aplicó calidad gráfica Alta en Electron');
   }
   await page.locator('.quality-option[data-quality="standard"]').click();
+
+  await page.locator('.seg-btn[data-sheet-preset="50"]').click();
+  await page.waitForTimeout(200);
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getSheetCount())) !== 50) {
+    throw new Error('No aplicó 50 hojas en Ajustes de Electron');
+  }
+  await page.locator('.seg-btn[data-sheet-preset="10"]').click();
+  await page.waitForTimeout(160);
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getSheetCount())) !== 10) {
+    throw new Error('No restauró 10 hojas en Ajustes de Electron');
+  }
   await page.locator('#btn-close-settings').click();
   await page.waitForTimeout(150);
 
@@ -235,7 +255,7 @@ try {
   }
 
   console.log(
-    `ELECTRON_E2E_OK (${tag}): Electron ${mainMeta.electron} / Chromium ${mainMeta.chrome} en ${mainMeta.platform}-${mainMeta.arch} (packaged=${mainMeta.isPackaged}), Ajustes gráficos y cierre total por "X" (exitCode=0) verificados sin errores.`
+    `ELECTRON_E2E_OK (${tag}): Electron ${mainMeta.electron} / Chromium ${mainMeta.chrome} en ${mainMeta.platform}-${mainMeta.arch} (packaged=${mainMeta.isPackaged}), 10 hojas predeterminado + selector 10..100, Ajustes gráficos y cierre total por "X" (exitCode=0) verificados sin errores.`
   );
 } finally {
   if (!closedViaWindowX) {

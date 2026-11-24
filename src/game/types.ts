@@ -55,6 +55,8 @@ export type SheetLocation =
 export interface SheetRecord {
   id: string;
   folioNumber: number;
+  /** Código anónimo ficticio de paciente (ej. PAC-004) para detectar citas en 2+ turnos distintos */
+  patientCode: string;
   expCode: string;
   year: number | null;
   yearDisplay: string;
@@ -222,6 +224,7 @@ export interface ProgressStats {
 
 export interface GameState {
   seed: number;
+  configuredSheetCount: number;
   phase: PhaseId;
   activeRole: RoleId;
   turnNumber: number;
