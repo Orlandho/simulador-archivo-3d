@@ -27,7 +27,7 @@
         </div>
         <div class="tl-progress-row">
           <span id="tl-phase-tag" class="tl-phase-tag">Paso 0 · Semáforo</span>
-          <span id="tl-count-text" class="tl-count-text">0 / 100</span>
+          <span id="tl-count-text" class="tl-count-text">0 / 10</span>
           <div class="tl-bar-track" id="tl-bar-track" aria-label="Progreso de hojas">
             <div id="prog-green" class="prog-seg prog-green"></div>
             <div id="prog-raras" class="prog-seg prog-raras"></div>
@@ -124,6 +124,48 @@
           <div class="settings-body">
             <div class="setting-group">
               <div class="setting-group-head">
+                <div>
+                  <h3>Cantidad de historias clínicas</h3>
+                  <p class="setting-sub">Configura entre 10 y 100 hojas por partida (predeterminado: 10). Al aplicar se reinicia la partida.</p>
+                </div>
+                <span id="settings-sheets-badge" class="setting-active-pill">10 hojas</span>
+              </div>
+              <div class="sheet-count-controls">
+                <input
+                  type="range"
+                  id="settings-sheet-range"
+                  class="sheet-slider"
+                  min="10"
+                  max="100"
+                  step="1"
+                  value="10"
+                  aria-label="Cantidad de hojas"
+                />
+                <input
+                  type="number"
+                  id="settings-sheet-input"
+                  class="sheet-number-input"
+                  min="10"
+                  max="100"
+                  step="1"
+                  value="10"
+                  aria-label="Número exacto de hojas"
+                />
+                <button type="button" id="btn-apply-sheets" class="tool-btn apply-sheets-btn">Aplicar</button>
+              </div>
+              <div class="sheet-presets-row">
+                <span class="sheet-presets-label">Atajos:</span>
+                <div class="segmented-control" role="group" aria-label="Cantidad rápida de hojas">
+                  <button type="button" class="seg-btn active" data-sheet-preset="10">10</button>
+                  <button type="button" class="seg-btn" data-sheet-preset="25">25</button>
+                  <button type="button" class="seg-btn" data-sheet-preset="50">50</button>
+                  <button type="button" class="seg-btn" data-sheet-preset="100">100</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-group-head">
                 <h3>Calidad gráfica</h3>
                 <span id="settings-quality-badge" class="setting-active-pill">Estándar</span>
               </div>
@@ -195,20 +237,20 @@
                 <h3>Semáforo de zonas</h3>
               </div>
               <ul>
-                <li><span class="swatch red"></span><strong>Rojo:</strong> cajas del suelo y estantes con folios sin auditar.</li>
-                <li><span class="swatch yellow"></span><strong>Amarillo:</strong> 8 cajas centrales (<code>2020–2026</code> + <code>! RARAS</code>) y 3 mesas.</li>
-                <li><span class="swatch green"></span><strong>Verde:</strong> cubículos vacíos limpios. Nunca se lleva papel rojo directo a verde.</li>
+                <li><span class="swatch red"></span><strong>Rojo:</strong> cajas del suelo y estantes con historias sin auditar.</li>
+                <li><span class="swatch yellow"></span><strong>Amarillo (tránsito):</strong> 8 cajas temporales por año (<code>2020–2026</code> + <code>! RARAS</code>) y 3 mesas de orden fino.</li>
+                <li><span class="swatch green"></span><strong>Verde (destino final):</strong> estantes blancos definitivos donde cada <strong>columna es un año</strong>, cada <strong>fila es un turno</strong> y los <strong>meses van de Enero a Diciembre de izquierda a derecha</strong>.</li>
               </ul>
             </div>
 
             <div class="guide-box">
               <div class="guide-step-head">
                 <span class="step-num">1A</span>
-                <h3>Fase MAP (solo año)</h3>
+                <h3>Fase MAP (cajas de tránsito por año)</h3>
               </div>
               <ul>
                 <li>Los tres trabajan en paralelo sobre <strong>fuentes rojas distintas</strong> (<code>A → B → C</code>).</li>
-                <li>Se mira <strong>solo el año</strong> y se deja en las 8 cajas amarillas. Sin fecha, ilegibles o <code>&lt;2020</code> van a <code>! RARAS</code>.</li>
+                <li>Las cajas amarillas son <strong>temporales</strong> para agrupar solo por año (sin fecha, ilegibles o <code>&lt;2020</code> van a <code>! RARAS</code>).</li>
                 <li><strong>Atajo Timsort:</strong> si un cubículo ya es casi todo del mismo año, se sacan los 1–2 colados y se mueve el bloque entero sin barajar.</li>
               </ul>
             </div>
@@ -216,11 +258,12 @@
             <div class="guide-box">
               <div class="guide-step-head">
                 <span class="step-num">1B</span>
-                <h3>Fase REDUCE (3 mesas · 3 micro-pasadas)</h3>
+                <h3>Fase REDUCE y archivado definitivo en estantes</h3>
               </div>
               <ul>
                 <li><strong>Orlando Dorival (A):</strong> <code>2020–2021</code> · <strong>Felix Ugarte (B):</strong> <code>2022–2023</code> · <strong>José Sócola (C · Líder):</strong> <code>2024–2026</code> (2026 hasta Nov).</li>
-                <li><strong>1/3</strong> separar por <strong>turno</strong> (4 colores) → <strong>2/3</strong> por <strong>mes</strong> → <strong>3/3</strong> marcar duplicados con <strong>post-it rojo "POSIBLE DUP."</strong> (sin botar ni fusionar), añadir <strong>cartulina</strong> y sellar en cubículo verde.</li>
+                <li><strong>1/3</strong> separar por <strong>turno</strong> (4 filas/colores) → <strong>2/3</strong> ordenar por <strong>mes de izquierda a derecha (Ene → Dic)</strong> → <strong>3/3</strong> añadir <strong>cartulina</strong> y guardar en su <strong>estante blanco definitivo</strong> (<code>Columna Año / Fila Turno</code>).</li>
+                <li><strong>Duplicados (criterio de la clínica):</strong> si el mismo paciente tuvo citas en <strong>2 o más turnos distintos</strong> (médicos diferentes), se considera duplicado: se marca con <strong>post-it rojo "POSIBLE DUP."</strong> sin descartar ni fusionar hojas.</li>
               </ul>
             </div>
 

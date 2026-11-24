@@ -1,4 +1,11 @@
-import { MONTHS, RARAS_REVIEW_CUBICLE, TURNOS, VALID_YEARS } from './constants';
+import {
+  clampSheetCount,
+  DEFAULT_SHEET_COUNT,
+  MONTHS,
+  RARAS_REVIEW_CUBICLE,
+  TURNOS,
+  VALID_YEARS
+} from './constants';
 import type {
   DeskId,
   DeskState,
@@ -31,52 +38,41 @@ function shuffleWithRng<T>(items: T[], rng: () => number): T[] {
   return arr;
 }
 
-interface YearSpec {
+/**
+ * Criterio clínico real (Líder José Sócola):
+ * Un paciente se considera DUPLICADO si tuvo citas en 2 o más TURNOS distintos
+ * (cada turno tiene un médico diferente).
+ */
+interface CrossTurnoDuplicateSpec {
+  minTotalSheets: number;
   year: ValidYear;
-  countsByTurno: Record<TurnoId, number>;
-  duplicateSpec?: {
-    turno: TurnoId;
-    month: MonthIndex;
-    groupId: string;
-    expCode: string;
-  };
+  turnos: TurnoId[];
+  groupId: string;
+  patientCode: string;
 }
 
-const YEAR_SPECS: YearSpec[] = [
-  { year: 2020, countsByTurno: { 1: 4, 2: 4, 3: 3, 4: 3 } }, // 14
+const CROSS_TURNO_DUPLICATES: CrossTurnoDuplicateSpec[] = [
   {
+    minTotalSheets: 10,
     year: 2021,
-    countsByTurno: { 1: 4, 2: 4, 3: 4, 4: 3 }, // 15
-    duplicateSpec: {
-      turno: 1,
-      month: 5,
-      groupId: 'DUP-2021-T1-M05',
-      expCode: 'EXP-2021-M05-DUP'
-    }
+    turnos: [1, 3], // 2 turnos distintos (T1 + T3)
+    groupId: 'DUP-PAC-001',
+    patientCode: 'PAC-001'
   },
   {
+    minTotalSheets: 28,
     year: 2022,
-    countsByTurno: { 1: 4, 2: 4, 3: 3, 4: 3 }, // 14
-    duplicateSpec: {
-      turno: 2,
-      month: 8,
-      groupId: 'DUP-2022-T2-M08',
-      expCode: 'EXP-2022-M08-DUP'
-    }
+    turnos: [2, 4], // 2 turnos distintos (T2 + T4)
+    groupId: 'DUP-PAC-002',
+    patientCode: 'PAC-002'
   },
-  { year: 2023, countsByTurno: { 1: 4, 2: 4, 3: 3, 4: 3 } }, // 14
-  { year: 2024, countsByTurno: { 1: 4, 2: 3, 3: 3, 4: 3 } }, // 13
   {
+    minTotalSheets: 55,
     year: 2025,
-    countsByTurno: { 1: 3, 2: 3, 3: 4, 4: 3 }, // 13
-    duplicateSpec: {
-      turno: 3,
-      month: 3,
-      groupId: 'DUP-2025-T3-M03',
-      expCode: 'EXP-2025-M03-DUP'
-    }
-  },
-  { year: 2026, countsByTurno: { 1: 3, 2: 3, 3: 3, 4: 3 } } // 12 (Ene-Nov)
+    turnos: [1, 2, 4], // 3 turnos distintos (T1 + T2 + T4: "dos turnos diferentes o más")
+    groupId: 'DUP-PAC-003',
+    patientCode: 'PAC-003'
+  }
 ];
 
 const RARE_SPECS: Array<{
@@ -87,13 +83,22 @@ const RARE_SPECS: Array<{
   turno: TurnoId | null;
 }> = [
   { reason: 'SIN_FECHA', year: null, yearDisplay: 'SIN FECHA', month: null, turno: 1 },
-  { reason: 'SIN_FECHA', year: null, yearDisplay: 'SIN FECHA', month: null, turno: 3 },
   { reason: 'ILEGIBLE', year: null, yearDisplay: 'ILEGIBLE', month: null, turno: null },
-  { reason: 'ILEGIBLE', year: null, yearDisplay: 'ILEGIBLE', month: null, turno: 2 },
-  { reason: 'ANIO_MENOR_2020', year: 2018, yearDisplay: '2018 (<2020)', month: 6, turno: 4 }
+  { reason: 'ANIO_MENOR_2020', year: 2018, yearDisplay: '2018 (<2020)', month: 6, turno: 4 },
+  { reason: 'SIN_FECHA', year: null, yearDisplay: 'SIN FECHA', month: null, turno: 3 },
+  { reason: 'ILEGIBLE', year: null, yearDisplay: 'ILEGIBLE', month: null, turno: 2 }
 ];
 
+function computeRareCount(total: number): number {
+  if (total < 25) return 1;
+  if (total < 50) return 2;
+  if (total < 75) return 3;
+  if (total < 95) return 4;
+  return 5;
+}
+
 export interface GeneratedScenario {
+  configuredSheetCount: number;
   sheets: Record<string, SheetRecord>;
   sheetOrder: string[];
   redSources: Record<string, RedSource>;
@@ -104,61 +109,134 @@ export interface GeneratedScenario {
 }
 
 /**
- * Genera exactamente 100 hojas ficticias (sin datos reales de pacientes) distribuidas en:
- * - 5 cajas de cartón abiertas en el suelo (Zona Roja)
- * - 4 cubículos de estantes blancos sin auditar (3 bloques semi-ordenados para Atajo Timsort + 1 mezclado)
- * - 48 cubículos totales en estantes blancos 2x6 (44 arrancan vacíos -> Zona Verde limpia inicial)
+ * Genera entre 10 y 100 hojas ficticias (predeterminado: 10, sin datos reales de pacientes),
+ * manteniendo en cualquier tamaño:
+ * - Criterio clínico de duplicados inter-turno (mismo paciente en 2 o más turnos distintos)
+ * - Hojas ! RARAS para revisión separada en E8-F1
+ * - Al menos 1 bloque semi-ordenado Timsort (hasta 3 en partidas grandes)
+ * - Destino final en los estantes blancos (Columna = Año, Fila = Turno, Meses de izq. a der.)
  */
-export function generateScenario(seed = 202611): GeneratedScenario {
-  const rng = createRng(seed);
+export function generateScenario(
+  seed = 202611,
+  requestedSheetCount = DEFAULT_SHEET_COUNT
+): GeneratedScenario {
+  const totalSheets = clampSheetCount(requestedSheetCount);
+  const rng = createRng(seed ^ (totalSheets * 2654435761));
   const rawSheets: SheetRecord[] = [];
   let folioCounter = 1;
+  let uniquePatientSeq = 10;
 
   const makeId = (n: number) => `HC-${String(n).padStart(3, '0')}`;
+  const randomMonth = (year: ValidYear): MonthIndex => {
+    const maxMonth = year === 2026 ? 11 : 12;
+    return (Math.floor(rng() * maxMonth) + 1) as MonthIndex;
+  };
 
-  // 1. Crear 95 hojas válidas (2020..2026; 2026 solo hasta Nov)
-  for (const spec of YEAR_SPECS) {
-    const maxMonth = spec.year === 2026 ? 11 : 12;
-    for (const turno of [1, 2, 3, 4] as TurnoId[]) {
-      const count = spec.countsByTurno[turno];
-      const dup = spec.duplicateSpec && spec.duplicateSpec.turno === turno ? spec.duplicateSpec : null;
+  const addValidSheet = (
+    year: ValidYear,
+    turno: TurnoId,
+    dup?: { groupId: string; patientCode: string; month?: MonthIndex }
+  ) => {
+    const folio = folioCounter++;
+    const month = dup?.month ?? randomMonth(year);
+    const monthStr = String(month).padStart(2, '0');
+    const patientCode = dup
+      ? dup.patientCode
+      : `PAC-${String(uniquePatientSeq++).padStart(3, '0')}`;
+    const expCode = dup
+      ? `EXP-${dup.patientCode}`
+      : `EXP-${year}-M${monthStr}-${String(folio).padStart(3, '0')}`;
 
-      for (let i = 0; i < count; i++) {
-        const folio = folioCounter++;
-        const isDupPair = dup !== null && i < 2;
-        const month: MonthIndex = isDupPair
-          ? dup.month
-          : (((Math.floor(rng() * maxMonth) + 1) as MonthIndex));
-        const monthStr = String(month).padStart(2, '0');
-        const expCode = isDupPair
-          ? dup.expCode
-          : `EXP-${spec.year}-M${monthStr}-${String(folio).padStart(3, '0')}`;
+    rawSheets.push({
+      id: makeId(folio),
+      folioNumber: folio,
+      patientCode,
+      expCode,
+      year,
+      yearDisplay: String(year),
+      month,
+      monthDisplay: MONTHS[month],
+      turno,
+      isRare: false,
+      duplicateGroupId: dup?.groupId,
+      duplicateFlagged: false,
+      hasCardstockDivider: false,
+      location: { kind: 'RED_SOURCE', sourceId: 'PENDING' }
+    });
+  };
 
-        rawSheets.push({
-          id: makeId(folio),
-          folioNumber: folio,
-          expCode,
-          year: spec.year,
-          yearDisplay: String(spec.year),
-          month,
-          monthDisplay: MONTHS[month],
-          turno,
-          isRare: false,
-          duplicateGroupId: isDupPair ? dup.groupId : undefined,
-          duplicateFlagged: false,
-          hasCardstockDivider: false,
-          location: { kind: 'RED_SOURCE', sourceId: 'PENDING' }
-        });
+  const rareCount = computeRareCount(totalSheets);
+  const validTarget = totalSheets - rareCount;
+
+  // 1. Sembrar duplicados inter-turno (mismo paciente en 2+ turnos/médicos distintos)
+  const activeDups = CROSS_TURNO_DUPLICATES.filter((d) => totalSheets >= d.minTotalSheets);
+  for (const dup of activeDups) {
+    // Meses distintos o cercanos dentro del mismo año (2026 nunca es duplicado para respetar <= Nov sin complicaciones)
+    dup.turnos.forEach((turno, idx) => {
+      const m = ((((idx * 3 + 2) % 11) + 1) as MonthIndex);
+      addValidSheet(dup.year, turno, {
+        groupId: dup.groupId,
+        patientCode: dup.patientCode,
+        month: m
+      });
+    });
+  }
+
+  // 2. Sembrar base mínima garantizada para que incluso con 10 hojas participen las 3 mesas,
+  //    haya 1 bloque Timsort (2021 ×4 + colado) y aparezca 2026 (Ene–Nov)
+  const basePairs: Array<[ValidYear, TurnoId]> = [
+    [2021, 2],
+    [2021, 4], // con los 2 duplicados de 2021 (T1, T3) suma 4 hojas de 2021 para Timsort + 4 turnos
+    [2022, 1],
+    [2022, 2],
+    [2024, 3],
+    [2026, 1],
+    [2026, 4]
+  ];
+  for (const [y, t] of basePairs) {
+    if (rawSheets.length < validTarget) {
+      addValidSheet(y, t);
+    }
+  }
+
+  // 3. Llenar el resto de hojas válidas de forma balanceada en los 7 años (2020..2026) y 4 turnos (1..4)
+  //    Priorizamos llenar 2023 y 2025 suficientes si el tamaño alcanza para bloques Timsort adicionales,
+  //    y cuando totalSheets = 100 garantizamos >= 3 hojas por cada uno de los 28 cubículos (E1-F1..E7-F4).
+  const countMap = new Map<string, number>();
+  for (const s of rawSheets) {
+    if (!s.isRare && s.year && s.turno) {
+      const k = `${s.year}-${s.turno}`;
+      countMap.set(k, (countMap.get(k) ?? 0) + 1);
+    }
+  }
+
+  // Rondas de nivelación: primero asegurar al menos 1 hoja por cubículo, luego 2, luego 3, luego extra en 2021/2023/2025
+  const yearPriority: ValidYear[] = [2020, 2023, 2025, 2021, 2022, 2024, 2026];
+  const turnoCycle: TurnoId[] = [1, 2, 3, 4];
+
+  for (let minPerCell = 1; minPerCell <= 5 && rawSheets.length < validTarget; minPerCell++) {
+    for (const y of yearPriority) {
+      for (const t of turnoCycle) {
+        if (rawSheets.length >= validTarget) break;
+        const k = `${y}-${t}`;
+        const cur = countMap.get(k) ?? 0;
+        if (cur < minPerCell) {
+          addValidSheet(y, t);
+          countMap.set(k, cur + 1);
+        }
       }
     }
   }
 
-  // 2. Crear 5 hojas ! RARAS (sin fecha / ilegible / <2020)
-  for (const rare of RARE_SPECS) {
+  // 4. Crear hojas ! RARAS (1 en partidas de 10..24 hasta 5 en partidas de 95..100)
+  for (let i = 0; i < rareCount; i++) {
+    const rare = RARE_SPECS[i % RARE_SPECS.length];
     const folio = folioCounter++;
+    const patientCode = `PAC-R${String(i + 1).padStart(2, '0')}`;
     rawSheets.push({
       id: makeId(folio),
       folioNumber: folio,
+      patientCode,
       expCode: `EXP-RARA-${String(folio).padStart(3, '0')}`,
       year: rare.year,
       yearDisplay: rare.yearDisplay,
@@ -173,7 +251,7 @@ export function generateScenario(seed = 202611): GeneratedScenario {
     });
   }
 
-  // Separar pools para armar los 3 bloques semi-ordenados (Atajo Timsort) y el resto mezclado
+  // 5. Repartir en fuentes Rojas (bloques semi-ordenados Timsort + cajas del suelo + estante mezclado)
   const unassigned = new Set(rawSheets.map((s) => s.id));
   const byId: Record<string, SheetRecord> = {};
   for (const s of rawSheets) {
@@ -190,39 +268,82 @@ export function generateScenario(seed = 202611): GeneratedScenario {
     return chosen;
   };
 
+  const pickNonYear = (excludedYear: ValidYear, count: number): string[] => {
+    const candidates = shuffleWithRng(
+      Array.from(unassigned).filter((id) => !byId[id].isRare && byId[id].year !== excludedYear),
+      rng
+    );
+    const chosen = candidates.slice(0, count);
+    for (const id of chosen) unassigned.delete(id);
+    return chosen;
+  };
+
   const pickRares = (): string[] => {
     const rares = Array.from(unassigned).filter((id) => byId[id].isRare);
     for (const id of rares) unassigned.delete(id);
     return shuffleWithRng(rares, rng);
   };
 
-  // Bloques Timsort (estantes blancos con 1-2 colados para practicar sacar colados y mover bloque entero)
-  const blockE1F2 = shuffleWithRng(
-    [...pickByYear(2021, 10), ...pickByYear(2024, 1), ...pickByYear(2023, 1)],
-    rng
-  ); // 12 hojas (10 de 2021 + 2 colados)
-
-  const blockE2F3 = shuffleWithRng(
-    [...pickByYear(2023, 9), ...pickByYear(2020, 1), ...pickByYear(2025, 1)],
-    rng
-  ); // 11 hojas (9 de 2023 + 2 colados)
-
-  const blockE4F2 = shuffleWithRng(
-    [...pickByYear(2025, 10), ...pickByYear(2022, 1)],
-    rng
-  ); // 11 hojas (10 de 2025 + 1 colado)
-
-  const rareIds = pickRares(); // 5 hojas ! RARAS (1 en cada caja del suelo)
-  const remainingNormal = shuffleWithRng(Array.from(unassigned), rng); // 61 hojas normales
-
-  // Reparto exacto del resto: E5-F3 (10), Caja 1 (11+1 rara=12), Caja 2 (11+1=12), Caja 3 (10+1=11), Caja 4 (10+1=11), Caja 5 (9+1=10)
-  // Suma: 10 + 11 + 11 + 10 + 10 + 9 = 61 hojas normales + 5 raras + 34 Timsort = 100 hojas exactas!
-  let cursor = 0;
-  const takeNormal = (n: number) => {
-    const slice = remainingNormal.slice(cursor, cursor + n);
-    cursor += n;
-    return slice;
+  const buildTimsortBlock = (
+    majorityYear: ValidYear,
+    desiredBulk: number,
+    desiredIntruders: number
+  ): string[] => {
+    const availMaj = Array.from(unassigned).filter(
+      (id) => !byId[id].isRare && byId[id].year === majorityYear
+    ).length;
+    if (availMaj < 4) return [];
+    const bulkCount = Math.min(availMaj, desiredBulk);
+    const bulk = pickByYear(majorityYear, bulkCount);
+    const intruders = pickNonYear(majorityYear, desiredIntruders);
+    return shuffleWithRng([...bulk, ...intruders], rng);
   };
+
+  // Siempre al menos 1 bloque Timsort (incluso con 10 hojas: 4 de 2021 + 1 colado = 5 en E1-F2)
+  const desiredBulk1 = Math.max(4, Math.min(10, Math.round(totalSheets * 0.1)));
+  const blockE1F2 = buildTimsortBlock(2021, desiredBulk1, totalSheets >= 40 ? 2 : 1);
+
+  const blockE2F3 =
+    totalSheets >= 35
+      ? buildTimsortBlock(
+          2023,
+          Math.max(5, Math.min(9, Math.round(totalSheets * 0.09))),
+          totalSheets >= 65 ? 2 : 1
+        )
+      : [];
+
+  const blockE4F2 =
+    totalSheets >= 65
+      ? buildTimsortBlock(
+          2025,
+          Math.max(6, Math.min(10, Math.round(totalSheets * 0.1))),
+          1
+        )
+      : [];
+
+  const rareIds = pickRares();
+  const remainingNormal = shuffleWithRng(Array.from(unassigned), rng);
+
+  // Estante mezclado E5-F3 solo cuando hay suficientes hojas (>= 30)
+  const mixedShelfCount =
+    totalSheets >= 30 ? Math.min(10, Math.floor(remainingNormal.length * 0.16)) : 0;
+  const mixedShelfIds = remainingNormal.slice(0, mixedShelfCount);
+  const floorNormalIds = remainingNormal.slice(mixedShelfCount);
+
+  // Repartir entre cajas del suelo activas (3 cajas en 10..18 hojas, 4 en 19..28, 5 en 29..100)
+  const activeFloorBoxCount = totalSheets <= 18 ? 3 : totalSheets <= 28 ? 4 : 5;
+  const floorBuckets: string[][] = [[], [], [], [], []];
+
+  // 1 hoja ! RARA por caja activa (round-robin)
+  rareIds.forEach((rid, idx) => {
+    floorBuckets[idx % activeFloorBoxCount].push(rid);
+  });
+  floorNormalIds.forEach((nid, idx) => {
+    floorBuckets[idx % activeFloorBoxCount].push(nid);
+  });
+  for (let i = 0; i < 5; i++) {
+    floorBuckets[i] = shuffleWithRng(floorBuckets[i], rng);
+  }
 
   const sourceDefs: Array<{
     id: string;
@@ -236,38 +357,38 @@ export function generateScenario(seed = 202611): GeneratedScenario {
       id: 'CAJA_PISO_1',
       label: 'Caja Piso #1 (Frontal)',
       kind: 'FLOOR_BOX',
-      sheetIds: shuffleWithRng([...takeNormal(11), rareIds[0]], rng)
+      sheetIds: floorBuckets[0]
     },
     {
       id: 'CAJA_PISO_2',
       label: 'Caja Piso #2 (Centro)',
       kind: 'FLOOR_BOX',
-      sheetIds: shuffleWithRng([...takeNormal(11), rareIds[1]], rng)
+      sheetIds: floorBuckets[1]
     },
     {
       id: 'CAJA_PISO_3',
       label: 'Caja Piso #3 (Blanca)',
       kind: 'FLOOR_BOX',
-      sheetIds: shuffleWithRng([...takeNormal(10), rareIds[2]], rng)
+      sheetIds: floorBuckets[2]
     },
     {
       id: 'CAJA_PISO_4',
       label: 'Caja Piso #4 (Ventana)',
       kind: 'FLOOR_BOX',
-      sheetIds: shuffleWithRng([...takeNormal(10), rareIds[3]], rng)
+      sheetIds: floorBuckets[3]
     },
     {
       id: 'CAJA_PISO_5',
       label: 'Caja Piso #5 (Escritorio)',
       kind: 'FLOOR_BOX',
-      sheetIds: shuffleWithRng([...takeNormal(9), rareIds[4]], rng)
+      sheetIds: floorBuckets[4]
     },
     {
       id: 'RED_E1_F2',
       label: 'Estante E1-F2 (Semi-ordenado 2021)',
       kind: 'SHELF_CUBICLE',
       cubicleCode: 'E1-F2',
-      timsortMajorityYear: 2021,
+      timsortMajorityYear: blockE1F2.length >= 4 ? 2021 : undefined,
       sheetIds: blockE1F2
     },
     {
@@ -275,7 +396,7 @@ export function generateScenario(seed = 202611): GeneratedScenario {
       label: 'Estante E2-F3 (Semi-ordenado 2023)',
       kind: 'SHELF_CUBICLE',
       cubicleCode: 'E2-F3',
-      timsortMajorityYear: 2023,
+      timsortMajorityYear: blockE2F3.length >= 4 ? 2023 : undefined,
       sheetIds: blockE2F3
     },
     {
@@ -283,7 +404,7 @@ export function generateScenario(seed = 202611): GeneratedScenario {
       label: 'Estante E4-F2 (Semi-ordenado 2025)',
       kind: 'SHELF_CUBICLE',
       cubicleCode: 'E4-F2',
-      timsortMajorityYear: 2025,
+      timsortMajorityYear: blockE4F2.length >= 4 ? 2025 : undefined,
       sheetIds: blockE4F2
     },
     {
@@ -291,7 +412,7 @@ export function generateScenario(seed = 202611): GeneratedScenario {
       label: 'Estante E5-F3 (Mezclado)',
       kind: 'SHELF_CUBICLE',
       cubicleCode: 'E5-F3',
-      sheetIds: takeNormal(10)
+      sheetIds: mixedShelfIds
     }
   ];
 
@@ -310,7 +431,7 @@ export function generateScenario(seed = 202611): GeneratedScenario {
       timsortUsed: false
     };
     redSourceOrder.push(def.id);
-    if (def.cubicleCode) {
+    if (def.cubicleCode && def.sheetIds.length > 0) {
       redCubicleSet.add(def.cubicleCode);
     }
     for (const sheetId of def.sheetIds) {
@@ -318,7 +439,7 @@ export function generateScenario(seed = 202611): GeneratedScenario {
     }
   }
 
-  // 3. Crear los 48 cubículos físicos (Estantes blancos 2x6: E1..E6 en pared fondo + E7..E8 en pared izquierda)
+  // 6. Crear los 48 cubículos físicos definitivos (Columna E1..E7 = Año, Fila F1..F4 = Turno, E8-F1 = ! RARAS)
   const cubicles: Record<string, ShelfCubicleState> = {};
   const cubicleOrder: string[] = [];
 
@@ -350,58 +471,41 @@ export function generateScenario(seed = 202611): GeneratedScenario {
     }
   }
 
-  // Aseguramos existencia explícita de la bandeja ! RARAS en E8-F1
   if (!cubicles[RARAS_REVIEW_CUBICLE]) {
     throw new Error(`Cubículo de revisión ${RARAS_REVIEW_CUBICLE} no inicializado`);
   }
 
-  // 4. Crear estado inicial de las 3 mesas de trabajo independientes (Fase REDUCE)
+  // 7. Mesas de trabajo independientes (filtrando a los años que realmente tienen hojas en esta partida)
+  const presentYears = new Set<ValidYear>();
+  for (const s of rawSheets) {
+    if (!s.isRare && s.year) presentYears.add(s.year as ValidYear);
+  }
+  const makeDesk = (deskId: DeskId, ownerRole: 'A' | 'B' | 'C', nominalYears: ValidYear[]): DeskState => {
+    const activeYears = nominalYears.filter((y) => presentYears.has(y));
+    return {
+      deskId,
+      ownerRole,
+      years: activeYears,
+      activeYearIndex: 0,
+      microStep: activeYears.length > 0 ? 'MICRO_1_TURNO' : 'DONE',
+      sortedTurnosInMicro1: [],
+      activeTurnoForMes: null,
+      sortedTurnosInMicro2: [],
+      activeTurnoForSeal: null,
+      pendingDuplicateGroupId: null,
+      pendingCardstockAdded: false,
+      sealedTurnos: []
+    };
+  };
+
   const desks: Record<DeskId, DeskState> = {
-    MESA_A: {
-      deskId: 'MESA_A',
-      ownerRole: 'A',
-      years: [2020, 2021],
-      activeYearIndex: 0,
-      microStep: 'MICRO_1_TURNO',
-      sortedTurnosInMicro1: [],
-      activeTurnoForMes: null,
-      sortedTurnosInMicro2: [],
-      activeTurnoForSeal: null,
-      pendingDuplicateGroupId: null,
-      pendingCardstockAdded: false,
-      sealedTurnos: []
-    },
-    MESA_B: {
-      deskId: 'MESA_B',
-      ownerRole: 'B',
-      years: [2022, 2023],
-      activeYearIndex: 0,
-      microStep: 'MICRO_1_TURNO',
-      sortedTurnosInMicro1: [],
-      activeTurnoForMes: null,
-      sortedTurnosInMicro2: [],
-      activeTurnoForSeal: null,
-      pendingDuplicateGroupId: null,
-      pendingCardstockAdded: false,
-      sealedTurnos: []
-    },
-    MESA_C: {
-      deskId: 'MESA_C',
-      ownerRole: 'C',
-      years: [2024, 2025, 2026],
-      activeYearIndex: 0,
-      microStep: 'MICRO_1_TURNO',
-      sortedTurnosInMicro1: [],
-      activeTurnoForMes: null,
-      sortedTurnosInMicro2: [],
-      activeTurnoForSeal: null,
-      pendingDuplicateGroupId: null,
-      pendingCardstockAdded: false,
-      sealedTurnos: []
-    }
+    MESA_A: makeDesk('MESA_A', 'A', [2020, 2021]),
+    MESA_B: makeDesk('MESA_B', 'B', [2022, 2023]),
+    MESA_C: makeDesk('MESA_C', 'C', [2024, 2025, 2026])
   };
 
   return {
+    configuredSheetCount: totalSheets,
     sheets: byId,
     sheetOrder: rawSheets.map((s) => s.id),
     redSources,

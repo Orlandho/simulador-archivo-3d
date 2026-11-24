@@ -47,7 +47,7 @@ const browser = await chromium.launch({
 try {
   const fileUrl = pathToFileURL(distHtml).href;
 
-  // Comprobar que el HUD minimalista no se solapa y deja >= 70 % del lienzo 3D despejado
+  // Comprobar que el HUD minimalista no se solapa y deja >= 68 % del lienzo 3D despejado
   const assertMinimalHudLayout = async (page, label) => {
     const m = await page.evaluate(() => {
       const tl = document.getElementById('hud-top-left').getBoundingClientRect();
@@ -114,7 +114,7 @@ try {
   };
 
   // =========================================================================
-  // 1. RECORRIDO COMPLETO EN 1366x768 (3ª POV, 1ª POV, 4ª SALA, BALIZA, 3s)
+  // 1. RECORRIDO COMPLETO EN 1366x768 (PREDETERMINADO 10 HOJAS, 3ª/1ª/4ª POV)
   // =========================================================================
   const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
   const page = await context.newPage();
@@ -129,19 +129,30 @@ try {
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(300);
 
-  // Al iniciar: modo 3ª POV por defecto, baliza visible, "✓ Antes" OCULTO, ayuda 3s aún inactiva
+  // Al iniciar: predeterminado = 10 hojas, 3ª POV, baliza visible, "Antes" oculto, ayuda 3s inactiva
   const initState = await page.evaluate(() => ({
+    sheetCount: window.__ARCHIVE_SIM__.getSheetCount(),
+    total: window.__ARCHIVE_SIM__.getProgress().total,
+    countText: document.getElementById('tl-count-text').textContent?.trim(),
     pov: window.__ARCHIVE_SIM__.getPovMode(),
     beacon: window.__ARCHIVE_SIM__.isBeaconVisible(),
     idleActive: window.__ARCHIVE_SIM__.isIdleHintActive(),
     doneHidden: document.getElementById('mission-done-row').classList.contains('hidden')
   }));
-  if (initState.pov !== '3rd' || !initState.beacon || !initState.doneHidden || initState.idleActive) {
+  if (
+    initState.sheetCount !== 10 ||
+    initState.total !== 10 ||
+    !initState.countText?.includes('0 / 10') ||
+    initState.pov !== '3rd' ||
+    !initState.beacon ||
+    !initState.doneHidden ||
+    initState.idleActive
+  ) {
     throw new Error(`Estado inicial inesperado: ${JSON.stringify(initState)}`);
   }
   await assertMinimalHudLayout(page, 'Paso 0 inicial 3ra POV');
 
-  // Esperar >3 s sin actuar -> verificar que se ilumina automáticamente el botón del turno actual!
+  // Esperar >3 s sin actuar -> verificar que se ilumina automáticamente el botón del turno actual
   await page.waitForTimeout(3200);
   const idleCheck = await page.evaluate(() => ({
     idleActive: window.__ARCHIVE_SIM__.isIdleHintActive(),
@@ -156,7 +167,6 @@ try {
   // PASO 0.1 (Orlando -> ROJO): clic 3D real en CAJA_PISO_1
   await click3DTarget(page, 'CAJA_PISO_1', 'Paso 0.1 ROJO 3ra POV');
 
-  // Verificar que ahora "✓ Antes" aparece visible y la ayuda 3s se reinició (false)
   const afterP01 = await page.evaluate(() => ({
     role: window.__ARCHIVE_SIM__.getActiveRole(),
     doneHidden: document.getElementById('mission-done-row').classList.contains('hidden'),
@@ -167,7 +177,7 @@ try {
     throw new Error(`Estado tras Paso 0.1 inesperado: ${JSON.stringify(afterP01)}`);
   }
 
-  // Cambiar a 1ª POV (tecla 1) en el turno de Felix (Amarillo)
+  // Cambiar a 1ª POV (tecla 1) en el turno de Felix (Amarillo - cajas temporales de tránsito)
   await page.keyboard.press('1');
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(260);
@@ -176,10 +186,10 @@ try {
   }
   await page.screenshot({ path: path.join(shotsDir, '02-1ra-pov-felix-amarillo.png') });
 
-  // PASO 0.2 (Felix -> AMARILLO) en 1ª POV: clic 3D en caja 2021
+  // PASO 0.2 (Felix -> AMARILLO) en 1ª POV: clic 3D en caja temporal 2021
   await click3DTarget(page, '2021', 'Paso 0.2 AMARILLO 1ra POV');
 
-  // Turno de José (Paso 0.3 VERDE) en 1ª POV mirando al estante blanco con baliza Verde
+  // Turno de José (Paso 0.3 VERDE - estantes blancos finales) en 1ª POV
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(260);
   await page.screenshot({ path: path.join(shotsDir, '03-1ra-pov-jose-verde.png') });
@@ -193,13 +203,12 @@ try {
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(220);
 
-  // PASO 1A MAP (Orlando): clic 3D en Caja #1 -> verificar coreografía PICK_MAP (agarrar hoja sin teletransporte)
+  // PASO 1A MAP (Orlando): clic 3D en Caja #1 -> verificar coreografía física PICK_MAP
   await click3DTarget(page, 'CAJA_PISO_1', 'MAP pick Caja #1');
   const pickChoreo = await page.evaluate(() => window.__ARCHIVE_SIM__.getChoreographyState());
   if (!pickChoreo.active || pickChoreo.kind !== 'PICK_MAP') {
     throw new Error(`No inició coreografía física PICK_MAP al clicar Caja #1: ${JSON.stringify(pickChoreo)}`);
   }
-  // Esperar a que Orlando termine de agacharse y agarrar el folio
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
   await page.waitForTimeout(200);
 
@@ -211,7 +220,7 @@ try {
   await assertMinimalHudLayout(page, 'MAP con ficha mínima y regla');
   await page.screenshot({ path: path.join(shotsDir, '04-map-caratula-minima-y-regla.png') });
 
-  // Captura de detalle cercano frontal del avatar sosteniendo la hoja (rostro, ojos, manos y 5 dedos)
+  // Captura de detalle cercano frontal del avatar sosteniendo la hoja
   const avPos = await page.evaluate(() => window.__ARCHIVE_SIM__.getAvatarPositions());
   await page.evaluate(
     ([ax, az]) => {
@@ -235,7 +244,7 @@ try {
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(160);
 
-  // Depositar hoja de Orlando en 3D en su Caja Amarilla exacta (Caja 2026) -> verificar caminata + colocación física sin teletransporte
+  // Depositar hoja de Orlando en 3D en su caja temporal Amarilla -> verificar caminata + colocación física
   const targetYellow = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
   await click3DTarget(page, targetYellow, `MAP drop ${targetYellow}`);
   const dropStart = await page.evaluate(() => window.__ARCHIVE_SIM__.getChoreographyState());
@@ -245,7 +254,6 @@ try {
   await page.waitForTimeout(450);
   await page.screenshot({ path: path.join(shotsDir, '04c-3ra-pov-llevando-a-caja.png') });
 
-  // Esperar a que llegue frente a la caja y entre en fase ACT (inclinándose para poner la hoja dentro)
   await page.waitForFunction(
     () => {
       const s = window.__ARCHIVE_SIM__.getChoreographyState();
@@ -256,14 +264,13 @@ try {
   await page.waitForTimeout(160);
   await page.screenshot({ path: path.join(shotsDir, '04d-3ra-pov-colocando-en-caja.png') });
 
-  // Esperar a que termine la colocación y verificar que Orlando realmente caminó hasta el borde de la caja (z ≈ ±1.26)
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
   const orlandoAfterDrop = await page.evaluate(() => window.__ARCHIVE_SIM__.getAvatarPositions().A);
   if (Math.abs(Math.abs(orlandoAfterDrop.z) - 1.26) > 0.35) {
     throw new Error(`Orlando no caminó hasta la caja ${targetYellow}: pos=${JSON.stringify(orlandoAfterDrop)}`);
   }
 
-  // PRUEBA DE JUGABILIDAD EN 1ª PERSONA (MAP): brazos, manos, 5 dedos y folio legible visibles + 8 cajas clicables
+  // PRUEBA DE JUGABILIDAD EN 1ª PERSONA (MAP): brazos, manos, 5 dedos y folio legible visibles + cajas clicables
   await page.keyboard.press('1');
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(220);
@@ -272,14 +279,13 @@ try {
     throw new Error('En 1ª POV los brazos y manos (FirstPersonRig) no están visibles');
   }
 
-  // Turno Felix en 1ª POV: clic 3D real en CAJA_PISO_2 (o fuente recomendada) para recoger hoja viendo sus brazos
+  // Turno Felix en 1ª POV: clic 3D real en la fuente recomendada (Caja #3 o #2)
   const felixTarget1 = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
   await click3DTarget(page, felixTarget1, `1ª POV MAP pick ${felixTarget1}`);
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(250);
 
-  // Verificar que en 1ª POV sosteniendo el folio TODAS las 8 cajas Amarillas están en vista y se ven las manos sosteniendo la hoja
   const fpBoxesCheck = await page.evaluate(() => {
     const keys = ['2020', '2021', '2022', '2023', '2024', '2025', '2026', 'RARAS'];
     return {
@@ -292,7 +298,7 @@ try {
   }
   await page.screenshot({ path: path.join(shotsDir, '10-1ra-pov-manos-leyendo-hoja.png') });
 
-  // Depositar en 1ª POV haciendo clic 3D real en la caja Amarilla destino y capturar las manos colocándola
+  // Depositar en 1ª POV haciendo clic 3D real en la caja temporal destino
   const felixYellow = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
   await click3DTarget(page, felixYellow, `1ª POV MAP drop ${felixYellow}`);
   await page.waitForFunction(
@@ -306,7 +312,7 @@ try {
   await page.screenshot({ path: path.join(shotsDir, '11-1ra-pov-colocando-en-caja.png') });
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
 
-  // Volver a 3ª POV y probar colisión paralela + Timsort (Turno José -> abrir Timsort o turno siguiente)
+  // Volver a 3ª POV y probar colisión paralela + Timsort (Turno José)
   await page.keyboard.press('3');
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(200);
@@ -321,7 +327,7 @@ try {
   await page.waitForTimeout(240);
   await page.screenshot({ path: path.join(shotsDir, '05-timsort-3ra-pov.png') });
 
-  // Extraer colado 1/2 en 3D hacia su Caja Amarilla
+  // Extraer colado del bloque Timsort en 3D hacia su caja temporal Amarilla
   const timTarget = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
   await click3DTarget(page, timTarget, `Timsort colado ${timTarget}`);
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 8000 });
@@ -336,20 +342,22 @@ try {
     throw new Error('Quedaron paquetes volando tras Completar fase MAP');
   }
 
-  // PASO 1B REDUCE: probar 1ª POV ordenando en Mesa A (manos visibles!), 4ª Sala en Mesa B, y 3ª POV en Mesa C
+  // PASO 1B REDUCE: probar 1ª POV ordenando en Mesa A, 4ª Sala en Mesa B, y 3ª POV en Mesa C
   await page.keyboard.press('1');
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(220);
-  await click3DTarget(page, 'MESA_A_T1', '1ª POV REDUCE Mesa A T1');
+  const mesaATarget = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
+  await click3DTarget(page, mesaATarget, `1ª POV REDUCE ${mesaATarget}`);
   await page.waitForTimeout(180);
   await page.screenshot({ path: path.join(shotsDir, '12-1ra-pov-ordenando-mesa.png') });
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
 
-  // Probar 4ª Sala en Mesa B (clic 3D directo desde vista panorámica de toda la sala)
+  // Probar 4ª Sala en Mesa B
   await page.keyboard.press('4');
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(220);
-  await click3DTarget(page, 'MESA_B_T1', '4ª Sala REDUCE Mesa B T1');
+  const mesaBTarget = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
+  await click3DTarget(page, mesaBTarget, `4ª Sala REDUCE ${mesaBTarget}`);
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
 
   // Volver a 3ª POV para Mesa C (José en escritorio oscuro)
@@ -357,9 +365,11 @@ try {
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(240);
   await page.screenshot({ path: path.join(shotsDir, '06-mesa-c-jose-3ra-pov.png') });
-  await click3DTarget(page, 'MESA_C_T1', 'REDUCE Mesa C T1');
+  const mesaCTarget = await page.evaluate(() => window.__ARCHIVE_SIM__.getObjective().target3DId);
+  await click3DTarget(page, mesaCTarget, `REDUCE ${mesaCTarget}`);
+  await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
 
-  // Avanzar rondas hasta detenerse automáticamente en la primera sospecha de duplicado
+  // Avanzar rondas hasta detenerse automáticamente en la sospecha de duplicado inter-turno (PAC-001)
   let hitDup = false;
   for (let i = 0; i < 45; i++) {
     if ((await page.locator('#action-dock button[data-hint-key="dup-flag"]').count()) > 0) {
@@ -369,7 +379,13 @@ try {
     await page.locator('#btn-fast-round').click();
     await page.waitForTimeout(100);
   }
-  if (!hitDup) throw new Error('No se detuvo en la sospecha de duplicado');
+  if (!hitDup) throw new Error('No se detuvo en la sospecha de duplicado inter-turno');
+
+  // Verificar que la tarjeta contextual explica el criterio clínico inter-turno (PAC-001 en T1 y T3)
+  const dupSlipText = await page.locator('#context-slip').textContent();
+  if (!dupSlipText?.includes('PAC-001') || !dupSlipText?.includes('T1') || !dupSlipText?.includes('T3')) {
+    throw new Error(`Tarjeta de duplicado inter-turno incompleta: "${dupSlipText}"`);
+  }
 
   const activeDesk = await page.evaluate(() => {
     const r = window.__ARCHIVE_SIM__.getActiveRole();
@@ -396,7 +412,7 @@ try {
   }
   await page.screenshot({ path: path.join(shotsDir, '07-reduce-duplicado-postit.png') });
 
-  // Añadir cartulina y sellar cubículo Verde en 3D en 1ª POV (viendo las manos levantar el lote hacia el estante)
+  // Añadir cartulina y archivar en estante blanco definitivo en 3D en 1ª POV
   await click3DTarget(page, `${activeDesk}_MES`, 'REDUCE 3D Cartulina');
   await page.waitForFunction(() => !window.__ARCHIVE_SIM__.getChoreographyState().active, { timeout: 6000 });
   await page.keyboard.press('1');
@@ -425,11 +441,11 @@ try {
   await click3DTarget(page, 'E8-F1', 'Cierre 3D E8-F1');
 
   const victoryText = await page.locator('#victory-modal').textContent();
-  if (!victoryText?.includes('95/95') || !victoryText?.includes('5/5')) {
-    throw new Error(`Modal de victoria incompleto: "${victoryText}"`);
+  if (!victoryText?.includes('9/9') || !victoryText?.includes('1/1')) {
+    throw new Error(`Modal de victoria incompleto (esperaba 9/9 y 1/1): "${victoryText}"`);
   }
 
-  // Abrir vista 4ª de estantes Verdes desde botón del modal de victoria
+  // Abrir vista 4ª de estantes blancos definitivos desde botón del modal de victoria
   await page.locator('#btn-victory-explore').click();
   await page.evaluate(() => window.__ARCHIVE_SIM__.snapCamera());
   await page.waitForTimeout(400);
@@ -438,11 +454,15 @@ try {
   }
   await page.screenshot({ path: path.join(shotsDir, '08-estantes-verdes-4ta.png') });
 
-  // Abrir y cerrar modal Guía con Escape
+  // Abrir modal Guía y comprobar que explica estantes definitivos + criterio de duplicado entre turnos
   await page.locator('#btn-guide').click();
   await page.waitForTimeout(160);
   if (await page.locator('#guide-modal').evaluate((el) => el.classList.contains('hidden'))) {
     throw new Error('Modal Guía no se abrió');
+  }
+  const guideText = (await page.locator('#guide-modal').textContent())?.toLowerCase() ?? '';
+  if (!guideText.includes('estantes blancos') || !guideText.includes('turnos distintos')) {
+    throw new Error('La Guía no documenta los estantes finales o el criterio de duplicados inter-turno');
   }
   await page.keyboard.press('Escape');
   await page.waitForTimeout(160);
@@ -450,7 +470,7 @@ try {
     throw new Error('Modal Guía no cerró con Escape');
   }
 
-  // Verificar modal Ajustes y cambio en vivo de Calidad Gráfica (Estándar -> Alta -> Ahorro -> Estándar)
+  // Verificar modal Ajustes: Calidad Gráfica + Cantidad de Historias Clínicas (10..100)
   if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'standard') {
     throw new Error('La calidad gráfica predeterminada no es standard');
   }
@@ -460,6 +480,8 @@ try {
     throw new Error('Modal Ajustes no se abrió');
   }
   await page.screenshot({ path: path.join(shotsDir, '08b-modal-ajustes.png') });
+
+  // Probar Calidad Gráfica (Alta -> Ahorro -> Estándar)
   await page.locator('.quality-option[data-quality="high"]').click();
   await page.waitForTimeout(220);
   if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'high') {
@@ -479,6 +501,49 @@ try {
   if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getGraphicsQuality())) !== 'standard') {
     throw new Error('No volvió a calidad gráfica Estándar');
   }
+
+  // Probar configuración de cantidad de historias (clamping <10, preset 100, entrada manual 25 + persistencia)
+  await page.locator('#settings-sheet-input').fill('3');
+  await page.locator('#btn-apply-sheets').click();
+  await page.waitForTimeout(160);
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getSheetCount())) !== 10) {
+    throw new Error('No limitó correctamente valores menores a 10');
+  }
+
+  await page.locator('.seg-btn[data-sheet-preset="100"]').click();
+  await page.waitForTimeout(220);
+  const state100 = await page.evaluate(() => ({
+    sheetCount: window.__ARCHIVE_SIM__.getSheetCount(),
+    progress: window.__ARCHIVE_SIM__.getProgress()
+  }));
+  if (
+    state100.sheetCount !== 100 ||
+    state100.progress.total !== 100 ||
+    state100.progress.validTotal !== 95 ||
+    state100.progress.rarasTotal !== 5 ||
+    state100.progress.duplicatesTotal !== 3
+  ) {
+    throw new Error(`Preset 100 hojas no aplicó correctamente: ${JSON.stringify(state100)}`);
+  }
+
+  await page.locator('#settings-sheet-input').fill('25');
+  await page.locator('#btn-apply-sheets').click();
+  await page.waitForTimeout(180);
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getSheetCount())) !== 25) {
+    throw new Error('No aplicó 25 hojas desde el campo numérico');
+  }
+
+  // Recargar página y comprobar persistencia de 25 hojas en localStorage
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#viewport-3d canvas', { timeout: 10000 });
+  if ((await page.evaluate(() => window.__ARCHIVE_SIM__.getSheetCount())) !== 25) {
+    throw new Error('No persistió la cantidad de hojas (25) tras recargar');
+  }
+
+  // Volver a preset 10
+  await page.locator('#btn-settings').click();
+  await page.waitForTimeout(140);
+  await page.locator('.seg-btn[data-sheet-preset="10"]').click();
   await page.locator('#btn-close-settings').click();
   await page.waitForTimeout(140);
   await context.close();
@@ -514,7 +579,7 @@ try {
   }
 
   console.log(
-    'E2E_V2_HEADLESS_OK: 3ª POV, 1ª POV, 4ª Sala, baliza 3D permanente, ayuda automática a los 3s, HUD minimalista (Antes/Ahora/Después) y clics 3D reales verificados sin errores.'
+    'E2E_V2_HEADLESS_OK: 10 hojas predeterminado + selector 10..100, duplicado inter-turno (PAC-001), estantes blancos definitivos (Ene→Dic), 3ª/1ª/4ª POV, coreografías y clics 3D reales verificados sin errores.'
   );
 } finally {
   await browser.close();

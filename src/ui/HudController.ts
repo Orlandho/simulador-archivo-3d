@@ -1,11 +1,11 @@
 import {
+  clampSheetCount,
   DESK_BY_ROLE,
   RARAS_REVIEW_CUBICLE,
   ROLE_ORDER,
   ROLES,
   TURNO_ORDER,
   TURNOS,
-  VALID_YEARS,
   YELLOW_BOX_KEYS
 } from '../game/constants';
 import type { ArchiveGameEngine } from '../game/engine';
@@ -18,6 +18,7 @@ import type {
 } from '../scene/SceneManager';
 
 export interface UserSettings {
+  sheetCount: number;
   graphicsQuality: GraphicsQuality;
   defaultPov: CameraPovMode;
   idleHintMs: 3000 | 5000 | 0;
@@ -39,6 +40,7 @@ export interface HudCallbacks {
   onFastRound: () => void;
   onFastPhase: () => void;
   onReset: (newRandomSeed: boolean) => void;
+  onChangeSheetCount: (sheetCount: number) => void;
   onSetPovMode: (mode: CameraPovMode) => void;
   onCameraPreset: (preset: CameraPreset) => void;
   onRecenterBeacon: () => void;
@@ -106,6 +108,10 @@ export class HudController {
   private elActionDock = document.getElementById('action-dock')!;
   private elBottomDock = document.getElementById('bottom-dock')!;
   private elSettingsModal = document.getElementById('settings-modal')!;
+  private elSettingsSheetsBadge = document.getElementById('settings-sheets-badge')!;
+  private elSheetRange = document.getElementById('settings-sheet-range') as HTMLInputElement;
+  private elSheetInput = document.getElementById('settings-sheet-input') as HTMLInputElement;
+  private elBtnApplySheets = document.getElementById('btn-apply-sheets') as HTMLButtonElement;
   private elSettingsQualityBadge = document.getElementById('settings-quality-badge')!;
   private elSettingsMuteToggle = document.getElementById('settings-mute-toggle') as HTMLButtonElement;
   private elGuideModal = document.getElementById('guide-modal')!;
@@ -153,6 +159,15 @@ export class HudController {
   }
 
   public syncSettingsUi(): void {
+    // Cantidad de hojas (10..100, predeterminado 10)
+    const count = clampSheetCount(this.settings.sheetCount);
+    this.elSettingsSheetsBadge.textContent = `${count} hojas`;
+    this.elSheetRange.value = String(count);
+    this.elSheetInput.value = String(count);
+    document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-sheet-preset]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.sheetPreset) === count);
+    });
+
     // Calidad gráfica
     this.elSettingsQualityBadge.textContent = QUALITY_LABELS[this.settings.graphicsQuality];
     document.querySelectorAll<HTMLButtonElement>('.quality-option[data-quality]').forEach((btn) => {
@@ -183,6 +198,12 @@ export class HudController {
     this.syncSettingsUi();
   }
 
+  public setSheetCountUi(sheetCount: number): void {
+    this.settings.sheetCount = clampSheetCount(sheetCount);
+    this.victoryModalShown = false;
+    this.syncSettingsUi();
+  }
+
   private bindStaticControls(): void {
     // Guía
     document.getElementById('btn-guide')!.addEventListener('click', () => {
@@ -207,6 +228,49 @@ export class HudController {
     });
     this.elSettingsModal.addEventListener('click', (e) => {
       if (e.target === this.elSettingsModal) this.elSettingsModal.classList.add('hidden');
+    });
+
+    // Cantidad de hojas (slider, input numérico, presets y botón Aplicar)
+    const syncDraftSheetCount = (rawVal: number) => {
+      const clamped = clampSheetCount(rawVal);
+      this.elSheetRange.value = String(clamped);
+      this.elSheetInput.value = String(clamped);
+      this.elSettingsSheetsBadge.textContent = `${clamped} hojas`;
+      document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-sheet-preset]').forEach((btn) => {
+        btn.classList.toggle('active', Number(btn.dataset.sheetPreset) === clamped);
+      });
+      return clamped;
+    };
+
+    const applySheetCount = (rawVal: number) => {
+      const clamped = syncDraftSheetCount(rawVal);
+      this.settings.sheetCount = clamped;
+      this.victoryModalShown = false;
+      this.callbacks.onSettingsChanged({ ...this.settings });
+      this.callbacks.onChangeSheetCount(clamped);
+      this.syncSettingsUi();
+    };
+
+    this.elSheetRange.addEventListener('input', () => {
+      syncDraftSheetCount(Number(this.elSheetRange.value));
+    });
+    this.elSheetInput.addEventListener('input', () => {
+      const parsed = Number(this.elSheetInput.value);
+      if (Number.isFinite(parsed) && parsed >= 10 && parsed <= 100) {
+        this.elSheetRange.value = String(Math.round(parsed));
+        this.elSettingsSheetsBadge.textContent = `${Math.round(parsed)} hojas`;
+      }
+    });
+    this.elSheetInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') applySheetCount(Number(this.elSheetInput.value));
+    });
+    this.elBtnApplySheets.addEventListener('click', () => {
+      applySheetCount(Number(this.elSheetInput.value));
+    });
+    document.querySelectorAll<HTMLButtonElement>('.seg-btn[data-sheet-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applySheetCount(Number(btn.dataset.sheetPreset));
+      });
     });
 
     document.querySelectorAll<HTMLButtonElement>('.quality-option[data-quality]').forEach((btn) => {
@@ -535,19 +599,23 @@ export class HudController {
       return;
     }
 
-    // Posible duplicado en REDUCE
+    // Posible duplicado inter-turno en REDUCE (criterio clínica: mismo paciente en 2+ turnos/médicos distintos)
     if (state.phase === 'PASO_1B_REDUCE') {
       const prompt = engine.getCurrentReducePrompt();
       if (prompt?.microStep === 'MICRO_3_SELLAR' && prompt.duplicatePair.length > 0) {
-        const pair = prompt.duplicatePair;
+        const group = prompt.duplicatePair;
+        const pCode = group[0].patientCode;
+        const turnosDesc = group
+          .map((s) => `T${s.turno ?? '?'} (#${String(s.folioNumber).padStart(3, '0')})`)
+          .join(' · ');
         this.elContextSlip.classList.remove('hidden');
         this.elContextSlip.innerHTML = `
           <div class="slip-paper dup">
             <div class="slip-meta">
-              <span class="slip-kicker">Posible duplicado</span>
-              <span class="slip-sub">Folios #${pair[0].folioNumber} y #${pair[1].folioNumber} · ${pair[0].monthDisplay} ${prompt.year}</span>
+              <span class="slip-kicker">Duplicado entre turnos · ${pCode}</span>
+              <span class="slip-sub">${turnosDesc} · Médicos distintos</span>
             </div>
-            <div class="slip-big" style="font-size:15px;">POSIBLE DUP.</div>
+            <div class="slip-big" style="font-size:14px;">POSIBLE DUP.</div>
           </div>
         `;
         return;
@@ -762,16 +830,19 @@ export class HudController {
   }
 
   private showVictoryModal(engine: ArchiveGameEngine): void {
+    const state = engine.getState();
     const p = engine.getProgress();
-    const totalGreenCubicles = VALID_YEARS.length * TURNO_ORDER.length;
+    const sealedGreenCubicles = state.cubicleOrder.filter(
+      (code) => state.cubicles[code].zone === 'GREEN' && state.cubicles[code].sealedSheetIds.length > 0
+    ).length;
     this.elVictoryBody.innerHTML = `
       <p class="victory-lead">
-        El equipo completó el procedimiento paralelo respetando el <strong>Semáforo</strong>, la <strong>Fase MAP con Timsort</strong> y las <strong>3 micro-pasadas de REDUCE</strong> en las tres mesas.
+        Las <strong>${p.total} historias clínicas</strong> llegaron a su destino definitivo en los <strong>estantes blancos</strong> (Columna = Año, Fila = Turno, Meses de Enero a Diciembre de izquierda a derecha), respetando el <strong>Semáforo</strong>, las <strong>cajas de tránsito MAP con Timsort</strong> y los <strong>duplicados inter-turno</strong>.
       </p>
       <div class="victory-stats">
         <div class="v-stat">
           <div class="v-stat-num accent-green">${p.greenSealed}/${p.validTotal}</div>
-          <div class="v-stat-label">Hojas en ${totalGreenCubicles} cubículos verdes</div>
+          <div class="v-stat-label">Historias en ${sealedGreenCubicles} cubículos de estante</div>
         </div>
         <div class="v-stat">
           <div class="v-stat-num accent-amber">${p.rarasSealed}/${p.rarasTotal}</div>
@@ -783,7 +854,7 @@ export class HudController {
         </div>
         <div class="v-stat">
           <div class="v-stat-num accent-red">${p.duplicatesFlagged}/${p.duplicatesTotal}</div>
-          <div class="v-stat-label">Duplicados con post-it (0 botados)</div>
+          <div class="v-stat-label">Duplicados entre turnos con post-it</div>
         </div>
         <div class="v-stat">
           <div class="v-stat-num">${p.turnsByRole.A} / ${p.turnsByRole.B} / ${p.turnsByRole.C}</div>

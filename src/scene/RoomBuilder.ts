@@ -517,9 +517,15 @@ export function buildFilingRoom(scene: THREE.Scene): RoomHandles {
       const localX = colIdx === 0 ? -colW / 2 - thick / 2 : colW / 2 + thick / 2;
       const headerLabel =
         estanteNum <= 7 ? `E${estanteNum} · ${VALID_YEARS[estanteNum - 1]}` : `E${estanteNum} · ! RARAS`;
+      const headerSubtitle =
+        estanteNum === 7
+          ? 'F1–F4: Turnos · Ene → Nov'
+          : estanteNum <= 6
+            ? 'F1–F4: Turnos · Ene → Dic'
+            : 'F1: Revisión Líder';
       const headerTex = createLabelTexture(
         headerLabel,
-        estanteNum <= 7 ? 'F1–F4: Turnos 1–4' : 'F1: Revisión Líder',
+        headerSubtitle,
         estanteNum <= 7 ? '#1e293b' : '#78350f',
         estanteNum <= 7 ? '#94a3b8' : '#f59e0b',
         '#ffffff',

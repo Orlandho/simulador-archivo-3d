@@ -1,4 +1,6 @@
 import {
+  clampSheetCount,
+  DEFAULT_SHEET_COUNT,
   DESK_BY_ROLE,
   getDeskIdForYear,
   getNextRoleInCycle,
@@ -51,18 +53,20 @@ export interface ReducePromptInfo {
 export class ArchiveGameEngine {
   private state: GameState;
 
-  constructor(seed = 202611) {
-    this.state = this.createInitialState(seed);
+  constructor(seed = 202611, sheetCount = DEFAULT_SHEET_COUNT) {
+    this.state = this.createInitialState(seed, sheetCount);
   }
 
-  private createInitialState(seed: number): GameState {
-    const scenario = generateScenario(seed);
+  private createInitialState(seed: number, requestedSheetCount: number): GameState {
+    const safeCount = clampSheetCount(requestedSheetCount);
+    const scenario = generateScenario(seed, safeCount);
     const yellowBoxes = Object.fromEntries(
       YELLOW_BOX_KEYS.map((key) => [key, [] as string[]])
     ) as Record<YellowBoxKey, string[]>;
 
     const state: GameState = {
       seed,
+      configuredSheetCount: scenario.configuredSheetCount,
       phase: 'PASO_0_SEMAFORO',
       activeRole: 'A',
       turnNumber: 1,
@@ -98,15 +102,19 @@ export class ArchiveGameEngine {
     this.pushLog(
       state,
       'A',
-      `Inicio de jornada: ${scenario.sheetOrder.length} hojas sin auditar repartidas en cajas del suelo y estantes blancos. Arrancamos con el Paso 0 (Semáforo de Zonas).`,
+      `Inicio de jornada: ${scenario.sheetOrder.length} historias clínicas simuladas por ordenar hasta los estantes definitivos (Columna = Año, Fila = Turno, Meses Ene → Dic).`,
       'info'
     );
 
     return state;
   }
 
-  public reset(seed = this.state.seed): void {
-    this.state = this.createInitialState(seed);
+  public reset(seed = this.state.seed, sheetCount = this.state.configuredSheetCount): void {
+    this.state = this.createInitialState(seed, sheetCount);
+  }
+
+  public getConfiguredSheetCount(): number {
+    return this.state.configuredSheetCount;
   }
 
   public getState(): Readonly<GameState> {
@@ -296,6 +304,37 @@ export class ArchiveGameEngine {
     return null;
   }
 
+  public getDuplicateGroupSheets(groupId: string): SheetRecord[] {
+    const list: SheetRecord[] = [];
+    for (const sid of this.state.sheetOrder) {
+      const s = this.state.sheets[sid];
+      if (s.duplicateGroupId === groupId) {
+        list.push(s);
+      }
+    }
+    return list.sort((a, b) => {
+      const ya = a.year ?? 0;
+      const yb = b.year ?? 0;
+      if (ya !== yb) return ya - yb;
+      const ta = a.turno ?? 0;
+      const tb = b.turno ?? 0;
+      if (ta !== tb) return ta - tb;
+      const ma = a.month ?? 99;
+      const mb = b.month ?? 99;
+      return ma !== mb ? ma - mb : a.folioNumber - b.folioNumber;
+    });
+  }
+
+  private formatDuplicateTurnosSummary(sheets: SheetRecord[]): string {
+    const distinctTurnos = Array.from(
+      new Set(sheets.map((s) => s.turno).filter((t): t is TurnoId => t !== null))
+    ).sort((a, b) => a - b);
+    if (distinctTurnos.length === 0) return 'distintos turnos';
+    const labels = distinctTurnos.map((t) => `T${t}`);
+    if (labels.length === 1) return labels[0];
+    return `${labels.slice(0, -1).join(', ')} y ${labels[labels.length - 1]}`;
+  }
+
   public getCurrentReducePrompt(deskId?: DeskId): ReducePromptInfo | null {
     if (this.state.phase !== 'PASO_1B_REDUCE') return null;
     const id = deskId ?? DESK_BY_ROLE[this.state.activeRole];
@@ -344,9 +383,8 @@ export class ArchiveGameEngine {
         return ma !== mb ? ma - mb : a.folioNumber - b.folioNumber;
       });
       const dupGroup = desk.pendingDuplicateGroupId;
-      const duplicatePair = dupGroup
-        ? sheets.filter((s) => s.duplicateGroupId === dupGroup)
-        : [];
+      // Incluir todos los folios del mismo paciente a través de sus turnos distintos (2 o más médicos)
+      const duplicatePair = dupGroup ? this.getDuplicateGroupSheets(dupGroup) : [];
       return {
         deskId: id,
         role: desk.ownerRole,
@@ -409,9 +447,10 @@ export class ArchiveGameEngine {
       }
     }
 
-    const timsortBlocksTotal = this.state.redSourceOrder.filter(
-      (id) => this.state.redSources[id].timsortMajorityYear !== undefined
-    ).length;
+    const timsortBlocksTotal = this.state.redSourceOrder.filter((id) => {
+      const src = this.state.redSources[id];
+      return src.timsortMajorityYear !== undefined && (src.sheetIds.length > 0 || src.timsortUsed);
+    }).length;
 
     return {
       total: this.state.sheetOrder.length,
@@ -698,13 +737,17 @@ export class ArchiveGameEngine {
           const tInfo = TURNOS[prompt.activeTurno!];
           currentStepLabel = `Paso 1B.3 · ${roleInfo.deskLabel} · Sellar ${prompt.year} ${tInfo.shortLabel} en ${prompt.targetCubicleCode}`;
           if (prompt.duplicatePair.length > 0) {
-            whatToDoNow = `Posible duplicado detectado (${prompt.duplicatePair[0].expCode}, ${prompt.duplicatePair[0].monthDisplay} ${prompt.year}): pega el post-it rojo "POSIBLE DUP." y conserva ambos folios.`;
-            nextStepLabel = `Sigue ${roleInfo.shortName}: añadir cartulina ${tInfo.colorName.toLowerCase()} y guardar en ${prompt.targetCubicleCode}`;
+            const patientCode = prompt.duplicatePair[0].patientCode;
+            const turnosSummary = this.formatDuplicateTurnosSummary(prompt.duplicatePair);
+            whatToDoNow = `Duplicado entre turnos (${patientCode}): el mismo paciente aparece en distintos turnos/médicos (${turnosSummary}). Según la clínica, pega el post-it rojo "POSIBLE DUP." y conserva todos los folios.`;
+            nextStepLabel = `Sigue ${roleInfo.shortName}: añadir cartulina ${tInfo.colorName.toLowerCase()} y archivar en estante ${prompt.targetCubicleCode}`;
           } else if (!prompt.cardstockAdded) {
-            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): montón ordenado por mes listo. Coloca la cartulina ${tInfo.colorName.toLowerCase()} (${tInfo.shortLabel}) como separador.`;
-            nextStepLabel = `Sigue ${roleInfo.shortName}: guardar el bloque sellado en cubículo verde ${prompt.targetCubicleCode}`;
+            const monthSpan = prompt.year === 2026 ? 'Ene a Nov' : 'Ene a Dic';
+            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): montón ordenado de ${monthSpan} listo. Coloca la cartulina ${tInfo.colorName.toLowerCase()} (${tInfo.shortLabel}) como separador.`;
+            nextStepLabel = `Sigue ${roleInfo.shortName}: guardar definitivamente en estante verde ${prompt.targetCubicleCode}`;
           } else {
-            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): cartulina lista. Selecciona el cubículo verde ${prompt.targetCubicleCode} para guardar y sellar el lote.`;
+            const monthArrow = prompt.year === 2026 ? 'Ene → Nov' : 'Ene → Dic';
+            whatToDoNow = `Turno de ${roleInfo.name} (Rol ${role}): cartulina lista. Guarda el lote en el estante definitivo ${prompt.targetCubicleCode} (Columna ${prompt.year}, Fila T${prompt.activeTurno}, ${monthArrow}).`;
             nextStepLabel = isLastSeal
               ? `Cierre · José (Líder) guarda los ${progress.rarasTotal} folios ! RARAS en la bandeja ${RARAS_REVIEW_CUBICLE}`
               : nextTurnSummary;
@@ -815,8 +858,8 @@ export class ArchiveGameEngine {
       if (!this.state.semaforoTagged.AMARILLO) {
         return {
           doneShort,
-          nowShort: 'Marca las 8 cajas centrales (zona amarilla)',
-          nextShort: 'José marca los cubículos vacíos (verde)',
+          nowShort: 'Marca las 8 cajas temporales por año (tránsito)',
+          nextShort: 'José marca los estantes blancos finales (verde)',
           cycleShort: 'Paso 0 · A → B → C',
           cycleRepeats: true,
           target3DId: '2021',
@@ -827,8 +870,8 @@ export class ArchiveGameEngine {
       }
       return {
         doneShort,
-        nowShort: 'Marca un cubículo vacío (zona verde)',
-        nextShort: 'Inicia Fase MAP: separar solo por año',
+        nowShort: 'Marca los estantes blancos finales (zona verde)',
+        nextShort: 'Inicia MAP: separar por año en cajas de tránsito',
         cycleShort: 'Avanza a Fase MAP',
         cycleRepeats: false,
         target3DId: 'E3-F2',
@@ -875,10 +918,10 @@ export class ArchiveGameEngine {
         return {
           doneShort,
           nowShort: sheet.isRare
-            ? `Lleva "${sheet.yearDisplay}" a caja ! RARAS`
-            : `Deja folio (${sheet.year}) en caja ${boxName}`,
+            ? `Lleva "${sheet.yearDisplay}" a caja temporal ! RARAS`
+            : `Deja folio (${sheet.year}) en caja temporal ${boxName}`,
           nextShort: isLast
-            ? 'Pasa a Fase REDUCE (3 mesas)'
+            ? 'Pasa a mesas y luego a los estantes finales'
             : `Turno de ${ROLES[afterRole].shortName} en otra fuente roja`,
           cycleShort: isLast ? 'Avanza a REDUCE' : 'Ciclo A → B → C',
           cycleRepeats: !isLast,
@@ -973,9 +1016,10 @@ export class ArchiveGameEngine {
         if (prompt.microStep === 'MICRO_2_MES') {
           const t = prompt.activeTurno!;
           const tInfo = TURNOS[t];
+          const monthSpan = prompt.year === 2026 ? 'Ene a Nov' : 'Ene a Dic';
           return {
             doneShort,
-            nowShort: `Divide ${prompt.year} · ${tInfo.shortLabel} por meses`,
+            nowShort: `Ordena ${prompt.year} · ${tInfo.shortLabel} de ${monthSpan} (izq. → der.)`,
             nextShort: nextTurnShort,
             cycleShort,
             cycleRepeats: !isLastSeal,
@@ -990,10 +1034,12 @@ export class ArchiveGameEngine {
           const t = prompt.activeTurno!;
           const tInfo = TURNOS[t];
           if (prompt.duplicatePair.length > 0) {
+            const pCode = prompt.duplicatePair[0].patientCode;
+            const tSummary = this.formatDuplicateTurnosSummary(prompt.duplicatePair);
             return {
               doneShort,
-              nowShort: 'Pega post-it rojo "POSIBLE DUP." (conservar ambos)',
-              nextShort: `Luego cartulina ${tInfo.colorName.toLowerCase()} → ${prompt.targetCubicleCode}`,
+              nowShort: `Duplicado inter-turno (${pCode}: ${tSummary}) · Pega post-it rojo`,
+              nextShort: `Luego cartulina ${tInfo.colorName.toLowerCase()} → estante ${prompt.targetCubicleCode}`,
               cycleShort,
               cycleRepeats: !isFinalBundle,
               target3DId: `${prompt.deskId}_MES`,
@@ -1006,7 +1052,7 @@ export class ArchiveGameEngine {
             return {
               doneShort,
               nowShort: `Añade cartulina ${tInfo.colorName.toLowerCase()} (${tInfo.shortLabel})`,
-              nextShort: `Guardar en cubículo verde ${prompt.targetCubicleCode}`,
+              nextShort: `Archivar en estante definitivo ${prompt.targetCubicleCode}`,
               cycleShort,
               cycleRepeats: !isFinalBundle,
               target3DId: `${prompt.deskId}_MES`,
@@ -1017,7 +1063,7 @@ export class ArchiveGameEngine {
           }
           return {
             doneShort,
-            nowShort: `Sella ${prompt.year} · ${tInfo.shortLabel} en ${prompt.targetCubicleCode}`,
+            nowShort: `Archiva ${prompt.year} · ${tInfo.shortLabel} en estante ${prompt.targetCubicleCode}`,
             nextShort: isLastSeal
               ? `José resguarda ! RARAS en ${RARAS_REVIEW_CUBICLE}`
               : nextTurnShort,
@@ -1034,9 +1080,10 @@ export class ArchiveGameEngine {
 
     if (this.state.phase === 'PASO_FINAL_RARAS') {
       const count = this.state.yellowBoxes.RARAS.length;
+      const hojaLbl = count === 1 ? 'hoja' : 'hojas';
       return {
         doneShort,
-        nowShort: `Guarda ${count} hojas ! RARAS en ${RARAS_REVIEW_CUBICLE}`,
+        nowShort: `Guarda ${count} ${hojaLbl} ! RARAS en ${RARAS_REVIEW_CUBICLE}`,
         nextShort: 'Completar el archivo al 100 %',
         cycleShort: 'Acción final',
         cycleRepeats: false,
@@ -1101,10 +1148,10 @@ export class ArchiveGameEngine {
     const events: GameAnimationEvent[] = [];
 
     if (target === 'ROJO') {
-      // Marcar los 4 cubículos con papel sin auditar como ROJO
+      // Marcar solo los cubículos que realmente tienen papel sin auditar como ROJO
       for (const sourceId of this.state.redSourceOrder) {
         const src = this.state.redSources[sourceId];
-        if (src.cubicleCode) {
+        if (src.cubicleCode && src.sheetIds.length > 0) {
           this.state.cubicles[src.cubicleCode].zone = 'RED';
         }
       }
@@ -1602,8 +1649,13 @@ export class ArchiveGameEngine {
       }
     }
 
-    // Repartir las 7 cajas Amarillas de años a las 3 mesas independientes (Orlando 2020-21, Felix 2022-23, José 2024-26)
-    // La caja ! RARAS permanece aparte en revisión
+    // Repartir las 7 cajas temporales Amarillas a las 3 mesas (destino final: estantes blancos)
+    const yearsReceivedByDesk: Record<DeskId, ValidYear[]> = {
+      MESA_A: [],
+      MESA_B: [],
+      MESA_C: []
+    };
+
     for (const year of VALID_YEARS) {
       const boxKey = String(year) as YellowBoxKey;
       const deskId = getDeskIdForYear(year);
@@ -1612,6 +1664,7 @@ export class ArchiveGameEngine {
         this.state.sheets[sid].location = { kind: 'DESK_QUEUE', deskId, year };
       }
       if (ids.length > 0) {
+        yearsReceivedByDesk[deskId].push(year);
         events.push(
           this.createEvent(
             'DISTRIBUTE_MESAS',
@@ -1627,12 +1680,37 @@ export class ArchiveGameEngine {
       this.state.yellowBoxes[boxKey] = [];
     }
 
+    // Filtrar años activos de cada mesa para que partidas pequeñas (ej. 10 hojas) nunca queden en años vacíos
+    for (const deskId of ['MESA_A', 'MESA_B', 'MESA_C'] as DeskId[]) {
+      const desk = this.state.desks[deskId];
+      desk.years = yearsReceivedByDesk[deskId];
+      desk.activeYearIndex = 0;
+      desk.sortedTurnosInMicro1 = [];
+      desk.activeTurnoForMes = null;
+      desk.sortedTurnosInMicro2 = [];
+      desk.activeTurnoForSeal = null;
+      desk.pendingDuplicateGroupId = null;
+      desk.pendingCardstockAdded = false;
+      desk.sealedTurnos = [];
+      desk.microStep = desk.years.length > 0 ? 'MICRO_1_TURNO' : 'DONE';
+    }
+
+    const firstActiveRole = ROLE_ORDER.find(
+      (r) => this.state.desks[DESK_BY_ROLE[r]].microStep !== 'DONE'
+    );
+
+    if (!firstActiveRole) {
+      this.state.phase = this.state.yellowBoxes.RARAS.length > 0 ? 'PASO_FINAL_RARAS' : 'COMPLETADO';
+      this.state.activeRole = 'C';
+      return true;
+    }
+
     this.state.phase = 'PASO_1B_REDUCE';
-    this.state.activeRole = 'A';
+    this.state.activeRole = firstActiveRole;
     this.pushLog(
       this.state,
       'C',
-      'Paso 1A (Fase MAP) terminado: las cajas de 2020–2026 pasaron a las 3 mesas (Orlando 2020–21, Felix 2022–23, José 2024–26). ! RARAS queda separada.',
+      'Paso 1A (MAP) terminado: las cajas temporales por año pasaron a las mesas para ordenarse por turno y mes antes de archivarse definitivamente en los estantes blancos.',
       'success'
     );
     return true;
@@ -1648,14 +1726,19 @@ export class ArchiveGameEngine {
     );
     if (allDone) {
       const progress = this.getProgress();
-      this.state.phase = 'PASO_FINAL_RARAS';
-      this.state.activeRole = 'C';
-      this.pushLog(
-        this.state,
-        'C',
-        `Las 3 mesas terminaron sus años (${progress.greenSealed} hojas selladas en zona verde). Solo falta que José Sócola resguarde las ${progress.rarasPending} hojas ! RARAS.`,
-        'success'
-      );
+      if (this.state.yellowBoxes.RARAS.length > 0) {
+        this.state.phase = 'PASO_FINAL_RARAS';
+        this.state.activeRole = 'C';
+        this.pushLog(
+          this.state,
+          'C',
+          `Las 3 mesas terminaron (${progress.greenSealed} historias archivadas en los estantes verdes). Solo falta que José Sócola resguarde las ${progress.rarasPending} hojas ! RARAS en ${RARAS_REVIEW_CUBICLE}.`,
+          'success'
+        );
+      } else {
+        this.state.phase = 'COMPLETADO';
+        this.state.activeRole = 'C';
+      }
       return true;
     }
 
@@ -1886,7 +1969,7 @@ export class ArchiveGameEngine {
 
     if (action === 'DISCARD_ONE') {
       this.state.stats.mistakesCount++;
-      const msg = 'Protocolo de duplicados: nunca se destruyen ni descartan folios físicos. Conserva ambos y pega el post-it rojo "POSIBLE DUP.".';
+      const msg = 'Protocolo de duplicados (criterio clínica): un paciente atendido en 2 o más turnos distintos (médicos diferentes) se marca como duplicado, pero nunca se descartan historias físicas. Pega el post-it rojo "POSIBLE DUP.".';
       this.pushLog(this.state, role, msg, 'error');
       return {
         ok: false,
@@ -1899,7 +1982,7 @@ export class ArchiveGameEngine {
 
     if (action === 'MERGE') {
       this.state.stats.mistakesCount++;
-      const msg = 'Protocolo de duplicados: no fusiones ni engrapes expedientes en mesa. Señálalos con post-it rojo "POSIBLE DUP." para revisión.';
+      const msg = 'Protocolo de duplicados (criterio clínica): no fusiones ni engrapes historias de turnos distintos. Márcalas con post-it rojo "POSIBLE DUP." y consérvalas en sus turnos para revisión.';
       this.pushLog(this.state, role, msg, 'error');
       return {
         ok: false,
@@ -1917,6 +2000,10 @@ export class ArchiveGameEngine {
       if (s.duplicateGroupId === groupId) {
         s.duplicateFlagged = true;
         flagged.push(s);
+        // Si otro turno de este mismo paciente ya estaba sellado en su cubículo, marcar también su post-it rojo
+        if (s.location.kind === 'GREEN_CUBICLE') {
+          this.state.cubicles[s.location.cubicleCode].hasDuplicatePostIt = true;
+        }
       }
     }
     desk.pendingDuplicateGroupId = null;
@@ -1926,18 +2013,19 @@ export class ArchiveGameEngine {
       this.createEvent('POST_IT', role, deskId, deskId, flagged.length, '#dc2626', 'POSIBLE DUP.')
     ];
 
-    const expCode = flagged[0]?.expCode ?? groupId;
-    this.state.lastActionSummary = `${ROLES[role].shortName} pegó post-it "POSIBLE DUP."`;
+    const patientCode = flagged[0]?.patientCode ?? groupId;
+    const turnosSummary = this.formatDuplicateTurnosSummary(flagged);
+    this.state.lastActionSummary = `${ROLES[role].shortName} marcó duplicado (${patientCode}: ${turnosSummary})`;
     this.pushLog(
       this.state,
       role,
-      `${ROLES[role].shortName} pegó post-it rojo "POSIBLE DUP." en los ${flagged.length} folios de ${expCode} (ambos conservados).`,
+      `${ROLES[role].shortName} pegó post-it rojo "POSIBLE DUP." en ${patientCode} (${flagged.length} folios en turnos ${turnosSummary}, médicos distintos; todos conservados).`,
       'duplicate'
     );
 
     return {
       ok: true,
-      feedback: `Post-it rojo "POSIBLE DUP." aplicado en ${expCode} sin destruir ni fusionar folios. Ahora añade la cartulina del turno.`,
+      feedback: `Post-it rojo "POSIBLE DUP." aplicado a ${patientCode} (${turnosSummary}: mismo paciente en distintos turnos/médicos). Todos los folios se conservan; ahora añade la cartulina.`,
       tone: 'duplicate',
       events
     };
@@ -2207,9 +2295,13 @@ export class ArchiveGameEngine {
       'success'
     );
 
+    const rarasPhrase =
+      progress.rarasSealed === 1
+        ? '1 hoja ! RARA separada'
+        : `${progress.rarasSealed} hojas ! RARAS separadas`;
     return {
       ok: true,
-      feedback: `Archivo completo: ${progress.greenSealed} hojas selladas en zona verde (E1-F1..E7-F4) y ${progress.rarasSealed} hojas ! RARAS separadas en ${RARAS_REVIEW_CUBICLE}.`,
+      feedback: `Archivo completo: ${progress.greenSealed} hojas archivadas en estantes definitivos (E1-F1..E7-F4) y ${rarasPhrase} en ${RARAS_REVIEW_CUBICLE}.`,
       tone: 'success',
       events
     };

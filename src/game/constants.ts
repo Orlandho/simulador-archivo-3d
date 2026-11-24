@@ -1,5 +1,14 @@
 import type { DeskId, MonthIndex, RoleId, RoleInfo, TurnoId, TurnoInfo, ValidYear, YellowBoxKey } from './types';
 
+export const MIN_SHEET_COUNT = 10;
+export const MAX_SHEET_COUNT = 100;
+export const DEFAULT_SHEET_COUNT = 10;
+
+export function clampSheetCount(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_SHEET_COUNT;
+  return Math.max(MIN_SHEET_COUNT, Math.min(MAX_SHEET_COUNT, Math.round(value)));
+}
+
 export const ROLE_ORDER: RoleId[] = ['A', 'B', 'C'];
 
 export const ROLES: Record<RoleId, RoleInfo> = {

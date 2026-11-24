@@ -125,6 +125,7 @@ export class SceneManager {
   private deferredHiddenCubicles = new Set<string>();
   private deferredHiddenDeskPostIt = new Set<DeskId>();
   private deferredHiddenDeskCardstock = new Set<DeskId>();
+  private seenNonEmptyFloorBoxes = new Set<string>();
   private settlePulses: SettlePulse[] = [];
 
   private pulsingObjects: Array<{ mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial; baseHex: number }> = [];
@@ -583,6 +584,7 @@ export class SceneManager {
 
   public resetAvatarsToInitial(): void {
     this.finishChoreographyNow();
+    this.seenNonEmptyFloorBoxes.clear();
     const initial: Record<RoleId, [number, number]> = {
       A: [-3.2, -1.55],
       B: [-0.45, 1.48],
@@ -943,6 +945,8 @@ export class SceneManager {
     for (const [sourceId, visual] of Object.entries(this.room.redBoxes)) {
       const src = state.redSources[sourceId];
       const count = src.sheetIds.length;
+      if (count > 0) this.seenNonEmptyFloorBoxes.add(sourceId);
+      visual.group.visible = count > 0 || this.seenNonEmptyFloorBoxes.has(sourceId);
       visual.paperMesh.visible = count > 0;
       if (count > 0) {
         const fill = Math.max(0.18, count / 12);
@@ -1009,7 +1013,7 @@ export class SceneManager {
       drawLabelOnCanvas(
         visual.badgeCanvas,
         title,
-        count > 0 ? `${count}h` : '',
+        count > 0 ? `Tránsito · ${count}h` : 'Tránsito',
         key === 'RARAS' ? 'rgba(154, 52, 18, 0.94)' : 'rgba(133, 77, 14, 0.92)',
         isTargetYellow ? '#fef08a' : '#eab308',
         '#ffffff'
@@ -1058,8 +1062,13 @@ export class SceneManager {
       const count = redCount > 0 ? redCount : sealedCount;
       visual.paperMesh.visible = count > 0;
       if (count > 0) {
-        const widthFill = Math.min(1, 0.25 + (count / 12) * 0.75);
+        const widthFill = Math.min(1, 0.28 + (count / 10) * 0.72);
         visual.paperMesh.scale.set(widthFill, 1, 1);
+        // Al sellar en estante verde, alinear desde la izquierda (Ene) creciendo hacia la derecha (Dic)
+        visual.paperMesh.position.x =
+          sealedCount > 0 && cub.zone === 'GREEN'
+            ? -0.29 + (widthFill * 0.62) / 2
+            : 0;
       }
 
       visual.dividerMesh.visible = sealedCount > 0 && cub.zone === 'GREEN';
@@ -1125,10 +1134,11 @@ export class SceneManager {
             '#fafaf9'
           );
         } else if (sealedCount > 0 && cub.zone === 'GREEN') {
+          const monthRange = cub.assignedYear === 2026 ? 'Ene→Nov' : 'Ene→Dic';
           drawLabelOnCanvas(
             visual.tagCanvas,
             code,
-            `${sealedCount}h · T${cub.assignedTurno ?? ''}${cub.hasDuplicatePostIt ? ' · DUP' : ''}`,
+            `${sealedCount}h · ${monthRange}${cub.hasDuplicatePostIt ? ' · DUP' : ''}`,
             'rgba(22, 101, 52, 0.92)',
             cub.cardstockColor ?? '#4ade80',
             '#fafaf9'
@@ -1221,7 +1231,12 @@ export class SceneManager {
         }
       }
 
-      let sub = `${desk.years[0]}–${desk.years[desk.years.length - 1]}`;
+      let sub =
+        desk.years.length === 0
+          ? 'Sin años'
+          : desk.years.length === 1
+            ? String(desk.years[0])
+            : `${desk.years[0]}–${desk.years[desk.years.length - 1]}`;
       if (state.phase === 'PASO_1B_REDUCE') {
         sub = desk.microStep === 'DONE' ? 'Listo' : `${activeYear}`;
       } else if (state.phase === 'PASO_FINAL_RARAS' || state.phase === 'COMPLETADO') {
@@ -1376,9 +1391,9 @@ export class SceneManager {
       return;
     }
 
-    moveIfNotSkipped('A', 2.4, 0, 1.65);
-    moveIfNotSkipped('B', 3.05, 0, 1.65);
-    moveIfNotSkipped('C', 3.7, 0, 1.65);
+    moveIfNotSkipped('A', 3.45, 0, 1.35);
+    moveIfNotSkipped('B', 3.95, 0, 1.95);
+    moveIfNotSkipped('C', 3.45, 0, 2.55);
   }
 
   private clampCameraInsideRoom(pos: THREE.Vector3): THREE.Vector3 {
